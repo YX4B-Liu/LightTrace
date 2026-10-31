@@ -167,7 +167,7 @@ struct PhotoDetailView: View {
             }
 
             Button {
-                Task { await analyzeWithQwen() }
+                Task { await analyzeWithAI() }
             } label: {
                 if isAIAnalyzing {
                     HStack { ProgressView(); Text("正在进行 AI 分析与评分……") }
@@ -219,7 +219,7 @@ struct PhotoDetailView: View {
     }
 
     @MainActor
-    private func analyzeWithQwen() async {
+    private func analyzeWithAI() async {
         if !(work.aiDescription?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true),
            work.ratingValue > 0 {
             await ensureAIDescriptionMatchesSystemLanguage()
@@ -229,11 +229,18 @@ struct PhotoDetailView: View {
         isAIAnalyzing = true
         defer { isAIAnalyzing = false }
         do {
-            guard let apiKey = try KeychainStore.loadAPIKey(), !apiKey.isEmpty else {
-                aiStatus = L10n.text("请先在设置页保存 Qwen API Key。")
+            let provider = AIConfiguration.provider
+            let model = AIConfiguration.model
+            guard let apiKey = try KeychainStore.loadAPIKey(for: provider), !apiKey.isEmpty else {
+                aiStatus = L10n.format("请先在设置页保存 %@。", provider.keyName)
                 return
             }
-            let result = try await QwenVisionAnalyzer.analyze(imageData: work.imageData, apiKey: apiKey)
+            let result = try await AIVisionService.analyze(
+                imageData: work.imageData,
+                apiKey: apiKey,
+                provider: provider,
+                model: model
+            )
             work.ratingValue = result.rating
             work.tagList = TagRules.merging(work.tagList, with: result.tags)
             work.setAIParagraph(result.description, language: .current)
@@ -264,15 +271,19 @@ struct PhotoDetailView: View {
             return
         }
         do {
-            guard let apiKey = try KeychainStore.loadAPIKey(), !apiKey.isEmpty else {
+            let provider = AIConfiguration.provider
+            let model = AIConfiguration.model
+            guard let apiKey = try KeychainStore.loadAPIKey(for: provider), !apiKey.isEmpty else {
                 aiStatus = L10n.text("AI 简介暂时无法翻译，将在联网后重试。")
                 return
             }
             aiStatus = L10n.text("AI 简介正在切换为当前语言……")
-            let translated = try await QwenVisionAnalyzer.translateDescription(
+            let translated = try await AIVisionService.translateDescription(
                 source,
                 to: language,
-                apiKey: apiKey
+                apiKey: apiKey,
+                provider: provider,
+                model: model
             )
             work.setAIParagraph(translated, language: language)
             try modelContext.save()

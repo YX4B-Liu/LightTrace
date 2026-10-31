@@ -25,7 +25,8 @@ enum AppLanguage: String, Sendable {
         Locale(identifier: self == .chinese ? "zh_Hans_CN" : "en_US")
     }
 
-    var qwenName: String { self == .chinese ? "Simplified Chinese" : "English" }
+    /// 提示词里要求模型输出的语言名。不绑定具体服务商。
+    var modelOutputName: String { self == .chinese ? "Simplified Chinese" : "English" }
 }
 
 /// 用户可覆盖 App 语言；“跟随系统”仍遵循中文系统用中文、其他系统用英语的规则。

@@ -53,26 +53,36 @@ struct AddPhotoView: View {
                         }
                     }
 
-                    Text("导入时先生成本地建议；展开作品并点击“分析照片”可使用 Qwen 云端识别。")
+                    Text(L10n.format("导入时先生成本地建议；展开作品并点击“分析照片”可使用 %@ 云端识别。", AIConfiguration.provider.displayName))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Qwen 云端识别") {
-                    if hasStoredAPIKey {
-                        Label("Qwen API Key 已配置", systemImage: "checkmark.circle.fill")
+                Section(L10n.format("%@ 云端识别", AIConfiguration.provider.displayName)) {
+                    if !AIConfiguration.supportsVision {
+                        Label(
+                            L10n.format("当前模型 %@ 不支持图片输入", AIConfiguration.model.displayName),
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        Text("请到“设置”里换一个支持图片的模型，或继续使用本地识别。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else if hasStoredAPIKey {
+                        Label(L10n.format("%@ 已配置", AIConfiguration.provider.keyName), systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
                     } else {
-                        Label("尚未配置 Qwen API Key", systemImage: "exclamationmark.circle")
+                        Label(L10n.format("尚未配置 %@", AIConfiguration.provider.keyName), systemImage: "exclamationmark.circle")
                             .font(.caption)
                             .foregroundStyle(.orange)
-                        Text("如需使用云端识别，请关闭此页面，打开底部“设置”Tab，在“Qwen API Key”中粘贴并保存密钥。")
+                        Text("如需使用云端识别，请关闭此页面，打开底部“设置”Tab 粘贴并保存密钥。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text("点击分析会把压缩后的照片副本发送到 Qwen Cloud；失败或离线时自动使用本地识别。")
-                    Text("首次使用时，可在设置页查看获取和保存 API Key 的分步说明。")
+                    Text(L10n.format("点击分析会把压缩后的照片副本发送到 %@；失败或离线时自动使用本地识别。", AIConfiguration.provider.displayName))
+                    Text("可在设置页随时切换服务商与模型。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -188,7 +198,7 @@ struct AddPhotoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(isProcessing)
             .onAppear {
-                hasStoredAPIKey = KeychainStore.hasAPIKey
+                hasStoredAPIKey = AIConfiguration.hasAPIKey
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -323,16 +333,20 @@ struct AddPhotoView: View {
         let localAnalysisData = drafts[initialIndex].thumbnailData ?? imageData
         let localAnalysisDataIsPrepared = drafts[initialIndex].thumbnailData != nil
         let shouldDetectLocalLocation = drafts[initialIndex].locationName.trimmed.isEmpty
+        let provider = AIConfiguration.provider
+        let model = AIConfiguration.model
         drafts[initialIndex].isAnalyzing = true
-        drafts[initialIndex].analysisStatus = L10n.text("正在调用 Qwen Cloud……")
+        drafts[initialIndex].analysisStatus = L10n.format("正在调用 %@……", provider.displayName)
 
         do {
-            guard let apiKey = try KeychainStore.loadAPIKey(), !apiKey.isEmpty else {
+            guard let apiKey = try KeychainStore.loadAPIKey(for: provider), !apiKey.isEmpty else {
                 throw AnalyzeError.missingAPIKey
             }
-            let result = try await QwenVisionAnalyzer.analyze(
+            let result = try await AIVisionService.analyze(
                 imageData: imageData,
                 apiKey: apiKey,
+                provider: provider,
+                model: model,
                 language: .current
             )
             guard let index = drafts.firstIndex(where: { $0.id == id }) else { return }
@@ -345,7 +359,7 @@ struct AddPhotoView: View {
             drafts[index].wasAnalyzed = true
             drafts[index].isAnalyzing = false
             drafts[index].hasCloudAnalysis = true
-            drafts[index].analysisStatus = L10n.text("已使用 Qwen 云端识别，可继续修改")
+            drafts[index].analysisStatus = L10n.format("已使用 %@ 云端识别，可继续修改", provider.displayName)
         } catch {
             let localResult = await LocalImageAnalyzer.analyze(
                 data: localAnalysisData,
@@ -445,7 +459,7 @@ private struct PreparedPhoto: Sendable {
 
 private enum AnalyzeError: LocalizedError {
     case missingAPIKey
-    var errorDescription: String? { L10n.text("请先在设置页保存 Qwen API Key。") }
+    var errorDescription: String? { L10n.format("请先在设置页保存 %@。", AIConfiguration.provider.keyName) }
 }
 
 private extension String {

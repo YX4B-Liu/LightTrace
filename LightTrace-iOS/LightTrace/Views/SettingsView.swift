@@ -1,16 +1,21 @@
 import SwiftUI
 
-/// 集中管理语言和 Qwen API Key，避免在添加作品流程中混入全局设置。
+/// 集中管理语言、云端 AI 服务商与 Apple Watch 同步，避免这些全局设置混进作品流程。
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(AppLanguage.preferenceKey) private var languagePreference = AppLanguagePreference.system.rawValue
+    @AppStorage(WatchPortfolioSync.autoSyncDefaultsKey) private var autoSyncEnabled = true
+
+    @ObservedObject private var watchSync = WatchPortfolioSync.shared
+
+    @State private var providerKind: AIProviderKind = AIConfiguration.provider.kind
+    @State private var modelID: String = AIConfiguration.model.id
     @State private var apiKeyInput = ""
     @State private var hasStoredAPIKey = false
     @State private var statusMessage: String?
 
-    private let qwenConsoleURL = URL(
-        string: "https://bailian.console.aliyun.com/cn-beijing?tab=model#/model-market"
-    )!
+    private var provider: AIProvider { AIProviderCatalog.provider(kind: providerKind) }
+    private var model: AIModelOption { provider.model(id: modelID) ?? provider.defaultModel }
 
     var body: some View {
         NavigationStack {
@@ -18,7 +23,7 @@ struct SettingsView: View {
                 // iPad 横屏时系统导航标题会贴在窗口最左侧，与居中的表单分离。
                 // 将标题放回内容栏，横竖屏切换时始终与表单左边缘对齐。
                 if usesCenteredIPadHeader {
-                    Text("设置")
+                    Text(L10n.text("设置"))
                         .font(.largeTitle.bold())
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20)
@@ -40,67 +45,210 @@ struct SettingsView: View {
 
     private var settingsForm: some View {
         Form {
-                Section("应用语言") {
-                    Picker("应用语言", selection: $languagePreference) {
-                        ForEach(AppLanguagePreference.allCases) { option in
-                            Text(option.localizedName).tag(option.rawValue)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+            languageSection
+            // 同步按钮放在靠前的位置：作品变化后用户第一反应是来设置里点一下。
+            watchSection
+            aiSection
+            keySection
+            providerHelpSection
+            aboutSection
+        }
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+    }
 
-                    Text("选择“跟随系统”时，中文系统使用中文，其他系统使用英语。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+    // MARK: - 语言
 
-                Section("Qwen API Key") {
-                    SecureField(
-                        L10n.text(hasStoredAPIKey ? "输入新 Key 以更新" : "输入 Qwen API Key"),
-                        text: $apiKeyInput
-                    )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .privacySensitive()
-
-                    Button(
-                        L10n.text(hasStoredAPIKey ? "更新 API Key" : "保存到 Keychain"),
-                        action: saveAPIKey
-                    )
-                    .disabled(apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    if hasStoredAPIKey {
-                        Label("API Key 已安全保存在本机 Keychain", systemImage: "checkmark.shield.fill")
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                    }
-                    if let statusMessage {
-                        Text(statusMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("如何添加 Qwen API Key") {
-                    Text("1. 打开阿里云百炼模型市场并登录。")
-                    Text("2. 创建或复制 DashScope API Key。")
-                    Text("3. 返回此页面粘贴，然后点击“保存到 Keychain”。")
-
-                    Link(destination: qwenConsoleURL) {
-                        Label("打开 Qwen API Key 页面", systemImage: "arrow.up.right.square")
-                    }
-
-                    Text("密钥只保存在这台设备的 Keychain 中，不会写入作品数据库。分析照片时，压缩副本会发送到 Qwen Cloud。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("关于") {
-                    LabeledContent("版本", value: versionText)
+    private var languageSection: some View {
+        Section(L10n.text("应用语言")) {
+            Picker(L10n.text("应用语言"), selection: $languagePreference) {
+                ForEach(AppLanguagePreference.allCases) { option in
+                    Text(option.localizedName).tag(option.rawValue)
                 }
             }
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
+            .pickerStyle(.inline)
+            .labelsHidden()
+
+            Text(L10n.text("选择“跟随系统”时，中文系统使用中文，其他系统使用英语。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - AI 服务商
+
+    private var aiSection: some View {
+        Section {
+            Picker(L10n.text("服务商"), selection: $providerKind) {
+                ForEach(AIProviderKind.allCases) { kind in
+                    Text(AIProviderCatalog.provider(kind: kind).displayName).tag(kind)
+                }
+            }
+            .onChange(of: providerKind) { _, newValue in
+                let newProvider = AIProviderCatalog.provider(kind: newValue)
+                AIConfiguration.select(provider: newProvider)
+                modelID = newProvider.defaultModel.id
+                apiKeyInput = ""
+                statusMessage = nil
+                refreshKeyStatus()
+            }
+
+            Picker(L10n.text("模型"), selection: $modelID) {
+                ForEach(provider.models) { option in
+                    Text(modelLabel(option)).tag(option.id)
+                }
+            }
+            .onChange(of: modelID) { _, newValue in
+                if let option = provider.model(id: newValue) {
+                    AIConfiguration.select(model: option)
+                }
+            }
+
+            Text(L10n.text(model.detailKey))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if !model.supportsVision {
+                Label(
+                    L10n.text("这个模型不支持图片输入，照片分析会回退到设备端识别。"),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
+        } header: {
+            Text(L10n.text("AI 识别"))
+        } footer: {
+            Text(L10n.text("照片只在你主动点击识别时上传，发送的是长边 1024 像素的压缩副本；本地 Vision 识别始终可用，不依赖网络。"))
+        }
+    }
+
+    private func modelLabel(_ option: AIModelOption) -> String {
+        option.supportsVision
+            ? option.displayName
+            : L10n.format("%@（仅文本）", option.displayName)
+    }
+
+    // MARK: - 密钥
+
+    private var keySection: some View {
+        Section {
+            SecureField(
+                L10n.text(hasStoredAPIKey ? "输入新 Key 以更新" : "输入 API Key"),
+                text: $apiKeyInput
+            )
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .privacySensitive()
+
+            Button(
+                L10n.text(hasStoredAPIKey ? "更新 API Key" : "保存到 Keychain"),
+                action: saveAPIKey
+            )
+            .disabled(apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if hasStoredAPIKey {
+                Label(L10n.text("API Key 已安全保存在本机 Keychain"), systemImage: "checkmark.shield.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            }
+            if let statusMessage {
+                Text(statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(provider.keyName)
+        } footer: {
+            Text(L10n.text("密钥只保存在这台设备的 Keychain 中，不会写入作品数据库，也不会出现在日志里。"))
+        }
+    }
+
+    // MARK: - 配置帮助
+
+    private var providerHelpSection: some View {
+        Section(L10n.format("如何配置 %@", provider.displayName)) {
+            Text(L10n.format("1. 打开 %@ 控制台并登录。", provider.displayName))
+            Text(L10n.format("2. 创建或复制 %@。", provider.keyName))
+            Text(L10n.text("3. 回到此页面粘贴，然后点击“保存到 Keychain”。"))
+
+            Link(destination: provider.consoleURL) {
+                Label(L10n.format("打开 %@ 控制台", provider.displayName), systemImage: "arrow.up.right.square")
+            }
+
+            Text(L10n.text("切换服务商不会删除已保存的 Key：每个服务商在本机 Keychain 里各存一条。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Apple Watch
+
+    private var watchSection: some View {
+        Section {
+            Toggle(L10n.text("自动同步"), isOn: $autoSyncEnabled)
+
+            LabeledContent(L10n.text("上次同步")) {
+                Text(lastSyncText)
+            }
+
+            Button {
+                watchSync.syncNow()
+            } label: {
+                HStack {
+                    Text(L10n.text("立即同步"))
+                    Spacer()
+                    if watchSync.status == .syncing {
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(watchSync.status == .syncing)
+
+            if let watchStatusText {
+                Text(watchStatusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text(L10n.text("Apple Watch"))
+        } footer: {
+            Text(L10n.text("手表只接收最多 12 件作品的缩略图（精选优先，缩略图 120 像素），原图与摄影故事始终留在 iPhone。自动同步会在作品变化或 App 回到前台时推送；也可以在手表上向下轻拉请求同步。"))
+        }
+    }
+
+    private var lastSyncText: String {
+        guard let lastSyncedAt = watchSync.lastSyncedAt else { return L10n.text("尚未同步") }
+        return lastSyncedAt.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    private var watchStatusText: String? {
+        switch watchSync.status {
+        case .idle:
+            return watchSync.isWatchReachable
+                ? L10n.text("手表当前可达。")
+                : L10n.text("打开手表上的光迹后，同步会立即送达。")
+        case .unsupported:
+            return L10n.text("此设备不支持与 Apple Watch 同步。")
+        case .syncing:
+            return L10n.text("正在同步…")
+        case .sent(let count):
+            return L10n.format("已推送 %d 件作品。", count)
+        case .failed(let message):
+            return L10n.format("同步失败：%@", message)
+        }
+    }
+
+    // MARK: - 关于
+
+    private var aboutSection: some View {
+        Section(L10n.text("关于")) {
+            LabeledContent(L10n.text("版本"), value: versionText)
+
+            Text(L10n.text("AI 只负责描述与建议：标题、分类、标签、简介都可以改，摄影故事永远以你写的为准。"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// 只改变 iPad 的宽屏排版；iPhone 与 Mac Catalyst 保持原有导航样式。
@@ -119,12 +267,12 @@ struct SettingsView: View {
     }
 
     private func refreshKeyStatus() {
-        hasStoredAPIKey = KeychainStore.hasAPIKey
+        hasStoredAPIKey = KeychainStore.hasAPIKey(for: provider)
     }
 
     private func saveAPIKey() {
         do {
-            try KeychainStore.saveAPIKey(apiKeyInput)
+            try KeychainStore.saveAPIKey(apiKeyInput, for: provider)
             apiKeyInput = ""
             hasStoredAPIKey = true
             statusMessage = L10n.text("API Key 已更新。")

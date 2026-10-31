@@ -37,6 +37,17 @@ final class WatchPortfolioStore: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    /// 下拉刷新时向 iPhone 索要一次最新快照。手表不能主动拉数据，
+    /// 只能发一条消息让 iPhone 立刻回推 applicationContext。
+    func requestSync() {
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        let payload: [String: Any] = ["request": "sync"]
+        if session.isReachable {
+            session.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        }
+    }
+
     private func loadCachedSnapshot() {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               let snapshot = try? JSONDecoder().decode(WatchPortfolioSnapshot.self, from: data) else { return }

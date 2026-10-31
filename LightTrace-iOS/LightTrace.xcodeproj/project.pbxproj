@@ -18,12 +18,6 @@
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
-/* Begin PBXBuildFile section */
-/* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-/* End PBXContainerItemProxy section */
-
 /* Begin PBXFrameworksBuildPhase section */
 		A10000000000000000000008 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
@@ -34,15 +28,12 @@
 		};
 /* End PBXFrameworksBuildPhase section */
 
-/* Begin PBXCopyFilesBuildPhase section */
-/* End PBXCopyFilesBuildPhase section */
-
 /* Begin PBXGroup section */
 		A10000000000000000000002 = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000001 /* LightTrace */,
-						A10000000000000000000003 /* Products */,
+				A10000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
@@ -81,9 +72,6 @@
 		};
 /* End PBXNativeTarget section */
 
-/* Begin PBXTargetDependency section */
-/* End PBXTargetDependency section */
-
 /* Begin PBXProject section */
 		A1000000000000000000000A /* Project object */ = {
 			isa = PBXProject;
@@ -104,6 +92,7 @@
 				zh_Hans,
 				Base,
 				en,
+				"zh-Hans",
 			);
 			mainGroup = A10000000000000000000002;
 			preferredProjectObjectVersion = 77;

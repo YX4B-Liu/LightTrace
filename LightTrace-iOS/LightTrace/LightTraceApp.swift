@@ -4,6 +4,7 @@ import SwiftData
 /// App 入口：统一配置本地 SwiftData 数据库。
 @main
 struct LightTraceApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     /// Personal Team 暂不支持 CloudKit。以后开通开发者计划后改为 true，并恢复 Target 的 iCloud 能力即可。
     private static let iCloudSyncEnabled = false
     private static let cloudContainerIdentifier = "iCloud.com.Junwei-Liu.LightTrace"
@@ -22,6 +23,11 @@ struct LightTraceApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                // 回到前台时补一次手表同步：WatchConnectivity 在后台不会持续推送。
+                .onChange(of: scenePhase) { _, newPhase in
+                    guard newPhase == .active else { return }
+                    WatchPortfolioSync.shared.handleAppActive()
+                }
         }
         .modelContainer(modelContainer)
     }

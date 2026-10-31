@@ -22,9 +22,18 @@ struct WatchGalleryView: View {
                             NavigationLink(value: work) { WatchWorkRow(work: work) }
                         }
                     }
+                    if let lastUpdated = store.lastUpdated {
+                        Section {
+                            Text("更新于 \(lastUpdated.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
             .navigationTitle("光迹")
+            // 用户想立刻看到新照片时，向下轻拉即可让 iPhone 回推一次快照。
+            .refreshable { store.requestSync() }
             .navigationDestination(for: WatchPortfolioItem.self) { WatchWorkDetailView(work: $0) }
         }
     }
