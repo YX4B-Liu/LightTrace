@@ -12,6 +12,8 @@ struct LightTraceApp: App {
 
     init() {
         // 监听器在本地模式保持静默；以后恢复 CloudKit 时无需重写界面。
+        // 云端 AI 的默认服务商与模型在这里落一次，避免各处读到空值。
+        AIConfiguration.prepareDefaults()
         _ = ICloudSyncMonitor.shared
         let result = Self.makeModelContainer()
         modelContainer = result.container

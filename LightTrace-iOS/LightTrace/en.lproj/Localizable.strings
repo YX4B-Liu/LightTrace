@@ -252,3 +252,14 @@
 "支持图片理解，响应较快、按量计费。" = "Understands images; fast responses, pay per use.";
 "支持图片理解（V4.1-Flash-1017），一张图最多计 1024 tokens。" = "Understands images (V4.1-Flash-1017); up to 1024 tokens per image.";
 "不支持图片输入，只能用于 AI 简介的文本翻译。" = "No image input; text-only, used for translating AI descriptions.";
+
+// v5.6 鉴权与额度错误
+"%@ 的 API Key 无效或已撤销，请到设置页重新填写。\n（%@）" = "%@ API key is invalid or revoked. Please re-enter it in Settings.\n(%@)";
+"%@ 的 API Key 无效或已撤销，请到设置页重新填写。" = "%@ API key is invalid or revoked. Please re-enter it in Settings.";
+"%@ 账户余额不足，请先充值后再试。" = "%@ account has insufficient balance. Please top up and try again.";
+"%@ 请求过于频繁，请稍后再试。" = "%@ is rate limiting requests. Please try again later.";
+
+// v5.6 Key 验证
+"验证 Key 是否可用" = "Verify Key";
+"Key 可用，已成功连接服务商" = "Key works — connected to the provider.";
+"尚未保存 API Key。" = "No API key saved yet.";

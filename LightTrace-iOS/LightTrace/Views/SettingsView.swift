@@ -9,13 +9,19 @@ struct SettingsView: View {
     @ObservedObject private var watchSync = WatchPortfolioSync.shared
 
     @State private var providerKind: AIProviderKind = AIConfiguration.provider.kind
-    @State private var modelID: String = AIConfiguration.model.id
     @State private var apiKeyInput = ""
     @State private var hasStoredAPIKey = false
     @State private var statusMessage: String?
+    @State private var isVerifyingKey = false
+    @State private var keyVerification: KeyVerification = .idle
+
+    private enum KeyVerification: Equatable {
+        case idle, verifying, valid, invalid(String)
+    }
 
     private var provider: AIProvider { AIProviderCatalog.provider(kind: providerKind) }
-    private var model: AIModelOption { provider.model(id: modelID) ?? provider.defaultModel }
+    /// 模型不再让用户挑：始终用当前服务商里能看图的那个。
+    private var model: AIModelOption { provider.visionModels.first ?? provider.defaultModel }
 
     var body: some View {
         NavigationStack {
@@ -87,46 +93,24 @@ struct SettingsView: View {
             .onChange(of: providerKind) { _, newValue in
                 let newProvider = AIProviderCatalog.provider(kind: newValue)
                 AIConfiguration.select(provider: newProvider)
-                modelID = newProvider.defaultModel.id
                 apiKeyInput = ""
                 statusMessage = nil
+                keyVerification = .idle
                 refreshKeyStatus()
             }
 
-            Picker(L10n.text("模型"), selection: $modelID) {
-                ForEach(provider.models) { option in
-                    Text(modelLabel(option)).tag(option.id)
-                }
-            }
-            .onChange(of: modelID) { _, newValue in
-                if let option = provider.model(id: newValue) {
-                    AIConfiguration.select(model: option)
-                }
+            LabeledContent(L10n.text("模型")) {
+                Text(model.displayName)
             }
 
             Text(L10n.text(model.detailKey))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-
-            if !model.supportsVision {
-                Label(
-                    L10n.text("这个模型不支持图片输入，照片分析会回退到设备端识别。"),
-                    systemImage: "exclamationmark.triangle.fill"
-                )
-                .font(.caption)
-                .foregroundStyle(.orange)
-            }
         } header: {
             Text(L10n.text("AI 识别"))
         } footer: {
             Text(L10n.text("照片只在你主动点击识别时上传，发送的是长边 1024 像素的压缩副本；本地 Vision 识别始终可用，不依赖网络。"))
         }
-    }
-
-    private func modelLabel(_ option: AIModelOption) -> String {
-        option.supportsVision
-            ? option.displayName
-            : L10n.format("%@（仅文本）", option.displayName)
     }
 
     // MARK: - 密钥
@@ -151,6 +135,31 @@ struct SettingsView: View {
                 Label(L10n.text("API Key 已安全保存在本机 Keychain"), systemImage: "checkmark.shield.fill")
                     .font(.caption)
                     .foregroundStyle(.green)
+
+                // 存进去不等于能用：这次就是 Key 无效才发现，所以给一个当场验证的入口。
+                Button {
+                    Task { await verifyStoredKey() }
+                } label: {
+                    HStack {
+                        Text(L10n.text("验证 Key 是否可用"))
+                        Spacer()
+                        if isVerifyingKey { ProgressView() }
+                    }
+                }
+                .disabled(isVerifyingKey)
+
+                switch keyVerification {
+                case .idle, .verifying:
+                    EmptyView()
+                case .valid:
+                    Label(L10n.text("Key 可用，已成功连接服务商"), systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                case .invalid(let message):
+                    Label(message, systemImage: "xmark.octagon.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             }
             if let statusMessage {
                 Text(statusMessage)
@@ -186,7 +195,9 @@ struct SettingsView: View {
 
     private var watchSection: some View {
         Section {
+            // 根视图设了 .tint(.primary)，开关打开时会变成"白底白钮"，这里显式给一个能看清的颜色。
             Toggle(L10n.text("自动同步"), isOn: $autoSyncEnabled)
+                .tint(.green)
 
             LabeledContent(L10n.text("上次同步")) {
                 Text(lastSyncText)
@@ -261,8 +272,8 @@ struct SettingsView: View {
     }
 
     private var versionText: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "5.5"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "13"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "5.6"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "14"
         return "\(version) (\(build))"
     }
 
@@ -270,11 +281,30 @@ struct SettingsView: View {
         hasStoredAPIKey = KeychainStore.hasAPIKey(for: provider)
     }
 
+    @MainActor
+    private func verifyStoredKey() async {
+        let storedKey = (try? KeychainStore.loadAPIKey(for: provider)) ?? nil
+        guard let key = storedKey, !key.isEmpty else {
+            keyVerification = .invalid(L10n.text("尚未保存 API Key。"))
+            return
+        }
+        isVerifyingKey = true
+        keyVerification = .verifying
+        do {
+            try await AIVisionService.verifyKey(apiKey: key, provider: provider, model: model)
+            keyVerification = .valid
+        } catch {
+            keyVerification = .invalid(error.localizedDescription)
+        }
+        isVerifyingKey = false
+    }
+
     private func saveAPIKey() {
         do {
             try KeychainStore.saveAPIKey(apiKeyInput, for: provider)
             apiKeyInput = ""
             hasStoredAPIKey = true
+            keyVerification = .idle
             statusMessage = L10n.text("API Key 已更新。")
         } catch {
             statusMessage = error.localizedDescription

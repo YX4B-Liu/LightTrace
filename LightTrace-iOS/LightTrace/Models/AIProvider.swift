@@ -110,27 +110,41 @@ enum AIConfiguration {
     private static let providerKey = "lighttrace.ai.provider"
     private static let modelKey = "lighttrace.ai.model"
 
+    /// 默认 DeepSeek：v5.6 起不再让用户选模型，直接用它当前支持图片的型号。
     static var provider: AIProvider {
         let stored = UserDefaults.standard.string(forKey: providerKey) ?? ""
-        return AIProviderCatalog.all.first { $0.kind.rawValue == stored } ?? AIProviderCatalog.qwen
+        return AIProviderCatalog.all.first { $0.kind.rawValue == stored } ?? AIProviderCatalog.deepseek
     }
 
-    /// 存的模型 ID 若不属于当前服务商（例如刚切换过服务商），回退到该服务商的默认模型。
+    /// 界面上不再提供模型选择：这里始终解析成"当前服务商里第一个能看图的模型"。
+    /// 这样即使旧版本存过 `deepseek-v4-pro`（不支持图片），也不会卡住分析功能。
     static var model: AIModelOption {
         let stored = UserDefaults.standard.string(forKey: modelKey) ?? ""
-        return provider.model(id: stored) ?? provider.defaultModel
+        if let candidate = provider.model(id: stored), candidate.supportsVision { return candidate }
+        let resolved = provider.visionModels.first ?? provider.defaultModel
+        // 旧版本可能存过不支持图片的模型（如 deepseek-v4-pro），顺手纠正，
+        // 避免任何地方再读到那个值。
+        if resolved.id != stored {
+            UserDefaults.standard.set(resolved.id, forKey: modelKey)
+        }
+        return resolved
     }
 
     static var supportsVision: Bool { model.supportsVision }
 
     static func select(provider newProvider: AIProvider) {
         UserDefaults.standard.set(newProvider.kind.rawValue, forKey: providerKey)
-        // 切换服务商后模型必须属于新服务商，否则会拿错模型 ID 发请求。
-        UserDefaults.standard.set(newProvider.defaultModel.id, forKey: modelKey)
+        // 切换服务商后，模型跟随该服务商唯一的视觉模型。
+        let visionModel = newProvider.visionModels.first ?? newProvider.defaultModel
+        UserDefaults.standard.set(visionModel.id, forKey: modelKey)
     }
 
-    static func select(model newModel: AIModelOption) {
-        UserDefaults.standard.set(newModel.id, forKey: modelKey)
+    /// 启动时落一次默认值：新装用户默认 DeepSeek 的视觉模型，旧用户非视觉模型会被纠正。
+    static func prepareDefaults() {
+        if UserDefaults.standard.string(forKey: providerKey) == nil {
+            UserDefaults.standard.set(AIProviderCatalog.deepseek.kind.rawValue, forKey: providerKey)
+        }
+        _ = model
     }
 
     /// 当前服务商是否已配置可用的密钥。

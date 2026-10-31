@@ -153,3 +153,16 @@ WatchPortfolioItem     { id, title, locationName, shootingDate, category, isFavo
 
 同一份 `WatchPortfolioSync` 里三条路径都走 `publish()`，状态（同步中 / 已推送 N 件 / 失败原因）
 和上次同步时间直接显示在设置页，方便判断到底是"没同步"还是"同步失败"。
+
+## 八、v5.6（Build 14）—— 按反馈修正
+
+| 问题 | 处理 |
+|---|---|
+| DeepSeek 报 `Authentication Fails` | **不是代码问题，是 Key 本身无效**（HTTP 401）。已把 401/402/429 映射成中文可读提示，并新增「验证 Key 是否可用」按钮，存完就能当场验一次 |
+| 不要再选模型 | 删掉模型 Picker，改为只读展示；默认 **DeepSeek + `deepseek-flash`（V4.1 Flash）**，旧版本存过的非视觉模型（如 `deepseek-v4-pro`）读取时自动纠正 |
+| 自动同步开关"打开时全白" | 根视图 `.tint(.primary)` 让开关在浅色下变成白底白钮；该开关显式 `.tint(.green)` |
+| 物理手表一直"正在连接" | 不是编译问题：`Developer Mode` 已开，但开发者镜像没挂上。Xcode 报 `may need to be unlocked to recover from previously reported preparation errors` → 解锁手表、放充电器上、靠近 Mac 重试 |
+
+验证方式：iOS/手表均 `BUILD SUCCEEDED`；模拟器实测开关颜色、Apple Watch 分区、
+`Provider → DeepSeek`（默认值已写入容器 `lighttrace.ai.provider/model`）；
+`curl` 复现 DeepSeek 401，确认返回结构与错误映射一致。

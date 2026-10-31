@@ -89,6 +89,15 @@ enum AIVisionService {
         return translated
     }
 
+    /// 只验证 Key 是否可用：发一条极短的文本请求，不涉及图片、不产生可观费用。
+    static func verifyKey(apiKey: String, provider: AIProvider, model: AIModelOption) async throws {
+        let body = PingRequest(model: model.id, messages: [.init(role: "user", content: "ping")])
+        var request = configuredRequest(provider: provider, apiKey: apiKey)
+        request.timeoutInterval = 20
+        request.httpBody = try JSONEncoder().encode(body)
+        _ = try await responseContent(for: request, provider: provider, expectJSONBody: false)
+    }
+
     // MARK: - 请求构造
 
     /// DeepSeek 支持 `detail` 字段控制缩放；Qwen 侧不传，保持兼容。
@@ -105,7 +114,11 @@ enum AIVisionService {
         return request
     }
 
-    private static func responseContent(for request: URLRequest, provider: AIProvider) async throws -> Data {
+    private static func responseContent(
+        for request: URLRequest,
+        provider: AIProvider,
+        expectJSONBody: Bool = true
+    ) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -118,8 +131,20 @@ enum AIVisionService {
         }
         guard (200...299).contains(httpResponse.statusCode) else {
             let apiError = try? JSONDecoder().decode(APIErrorResponse.self, from: data)
-            throw AIError.httpStatus(provider: provider.displayName, status: httpResponse.statusCode, message: apiError?.error.message)
+            // 401 是最常见的"Key 填错/被撤销"，直接告诉用户去改 Key，而不是抛一串原始英文。
+            switch httpResponse.statusCode {
+            case 401, 403:
+                throw AIError.invalidKey(provider: provider.displayName, detail: apiError?.error.message)
+            case 402:
+                throw AIError.insufficientBalance(provider: provider.displayName)
+            case 429:
+                throw AIError.rateLimited(provider: provider.displayName)
+            default:
+                throw AIError.httpStatus(provider: provider.displayName, status: httpResponse.statusCode, message: apiError?.error.message)
+            }
         }
+        // 验证 Key 时不解析模型输出，只看 HTTP 是否成功。
+        guard expectJSONBody else { return data }
         guard let chatResponse = try? JSONDecoder().decode(ChatResponse.self, from: data),
               let content = chatResponse.choices.first?.message.content,
               let contentData = content.data(using: .utf8) else {
@@ -262,6 +287,22 @@ private struct ChatRequest: Encodable {
 
 // MARK: - 响应体
 
+private struct PingRequest: Encodable {
+    let model: String
+    let messages: [Message]
+    let maxTokens = 8
+
+    enum CodingKeys: String, CodingKey {
+        case model, messages
+        case maxTokens = "max_tokens"
+    }
+
+    struct Message: Encodable {
+        let role: String
+        let content: String
+    }
+}
+
 private struct ChatResponse: Decodable {
     let choices: [Choice]
     struct Choice: Decodable { let message: Message }
@@ -291,6 +332,9 @@ enum AIError: LocalizedError {
     case invalidImage
     case invalidResponse(provider: String)
     case modelWithoutVision(provider: String, model: String)
+    case invalidKey(provider: String, detail: String?)
+    case insufficientBalance(provider: String)
+    case rateLimited(provider: String)
     case httpStatus(provider: String, status: Int, message: String?)
     case network(provider: String, message: String)
 
@@ -302,6 +346,16 @@ enum AIError: LocalizedError {
             L10n.format("%@ 返回了无法识别的内容。", provider)
         case .modelWithoutVision(let provider, let model):
             L10n.format("%@ 的 %@ 不支持图片输入，请在设置里换一个支持图片的模型。", provider, model)
+        case .invalidKey(let provider, let detail):
+            if let detail, !detail.isEmpty {
+                L10n.format("%@ 的 API Key 无效或已撤销，请到设置页重新填写。\n（%@）", provider, detail)
+            } else {
+                L10n.format("%@ 的 API Key 无效或已撤销，请到设置页重新填写。", provider)
+            }
+        case .insufficientBalance(let provider):
+            L10n.format("%@ 账户余额不足，请先充值后再试。", provider)
+        case .rateLimited(let provider):
+            L10n.format("%@ 请求过于频繁，请稍后再试。", provider)
         case .httpStatus(let provider, let status, let message):
             message ?? L10n.format("%@ 请求失败（HTTP %d）。", provider, status)
         case .network(let provider, let message):
