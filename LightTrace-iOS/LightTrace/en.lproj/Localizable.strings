@@ -263,3 +263,9 @@
 "验证 Key 是否可用" = "Verify Key";
 "Key 可用，已成功连接服务商" = "Key works — connected to the provider.";
 "尚未保存 API Key。" = "No API key saved yet.";
+
+// v5.7 原图全量同步
+"已同步 %d 件作品，新传 %d 张原图。" = "Synced %d works, %d originals transferred.";
+"已同步 %d 件作品（原图均已是最新）。" = "Synced %d works (all originals up to date).";
+"同步会把全部作品的原始照片发送到手表，不压缩、不裁剪；摄影故事与 AI 简介仍只留在 iPhone。首次同步照片较多时请保持 iPhone 在前台，之后只传输有变化的照片。也可以在手表上向下轻拉请求同步。" = "Sync sends the original photo of every work to the watch — no downscaling, no cropping. Stories and AI descriptions stay on iPhone. Keep the iPhone in the foreground during the first large sync; afterwards only changed photos are transferred. You can also pull down on the watch to request a sync.";
+"原图传输中" = "Transferring original";

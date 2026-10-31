@@ -195,3 +195,24 @@ WKCompanionAppBundleIdentifier = com.Junwei-Liu.LightTrace
 **使用**：打开 `LightTrace.xcodeproj` → scheme `LightTrace` → 跑在你的 iPhone 16 Pro 上。
 Xcode 安装时会把手表 App 一并推到已配对的手表；之后手表端才能出现在"已安装"列表里。
 （前提仍是：手表解锁、开发者模式开启、靠近 Mac。）
+
+## 十、v5.7（Build 15）：同步改为「全量 + 原图」
+
+按需求改掉了两个限制：**不再只传 12 件**、**不再传 120px 缩略图**。
+
+| 项 | v5.6 | v5.7 |
+|---|---|---|
+| 作品数量 | 最多 12 件、52 KB 预算 | **全部作品** |
+| 图片 | 120px 缩略图，随 applicationContext 走 | **原图** `work.imageData`，逐张 `transferFile` |
+| 传输通道 | `updateApplicationContext` 单一通道 | 清单走 applicationContext，原图走文件传输 |
+| 重传 | 每次全量 | 按 SHA256 内容哈希去重，只传变化的 |
+| 删除 | — | 清单里没有的作品，手表端自动删掉本地原图 |
+
+**为什么必须换通道**：`applicationContext` 的载荷上限只有几十 KB 到 ~262 KB，一张 2000px JPEG
+就 0.5–1 MB，放不进去；`transferFile` 是排队式文件传输，没有这个限制。
+
+**手表端的取舍**：原图会完整落盘（`Documents/Photos/<uuid>.jpg`），但列表行为了不把几十张原图
+全读进内存，用 ImageIO 现场降采样成 120px 显示；详情页读的是原图本身。也就是说
+**传输的是原图，省内存只是渲染手段**。
+
+**注意**：首次同步几十张原图会比较慢，请把 iPhone 保持在前台；之后只传有变化的照片。

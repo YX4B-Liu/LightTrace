@@ -224,7 +224,7 @@ struct SettingsView: View {
         } header: {
             Text(L10n.text("Apple Watch"))
         } footer: {
-            Text(L10n.text("手表只接收最多 12 件作品的缩略图（精选优先，缩略图 120 像素），原图与摄影故事始终留在 iPhone。自动同步会在作品变化或 App 回到前台时推送；也可以在手表上向下轻拉请求同步。"))
+            Text(L10n.text("同步会把全部作品的原始照片发送到手表，不压缩、不裁剪；摄影故事与 AI 简介仍只留在 iPhone。首次同步照片较多时请保持 iPhone 在前台，之后只传输有变化的照片。也可以在手表上向下轻拉请求同步。"))
         }
     }
 
@@ -243,8 +243,10 @@ struct SettingsView: View {
             return L10n.text("此设备不支持与 Apple Watch 同步。")
         case .syncing:
             return L10n.text("正在同步…")
-        case .sent(let count):
-            return L10n.format("已推送 %d 件作品。", count)
+        case .sent(let count, let images):
+            return images > 0
+                ? L10n.format("已同步 %d 件作品，新传 %d 张原图。", count, images)
+                : L10n.format("已同步 %d 件作品（原图均已是最新）。", count)
         case .failed(let message):
             return L10n.format("同步失败：%@", message)
         }
@@ -272,8 +274,8 @@ struct SettingsView: View {
     }
 
     private var versionText: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "5.6"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "14"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "5.7"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "15"
         return "\(version) (\(build))"
     }
 

@@ -1,52 +1,63 @@
 import Combine
+import CryptoKit
 import Foundation
 
 #if os(iOS) && !targetEnvironment(macCatalyst)
 import SwiftData
 import WatchConnectivity
 
-/// 把手表的作品快照同步做成一件事，而不是散落在视图里。
+/// 把手表同步做成一件事：**全部作品 + 原图**。
 ///
-/// 三条触发路径：
-/// 1. **自动**：作品数据变化（`updateSnapshot`）或 App 回到前台（`handleAppActive`），
-///    受「自动同步」开关控制；
-/// 2. **手动**：设置页的「立即同步」调用 `syncNow()`；
-/// 3. **手表主动要**：手表下拉刷新时发来 `request` 消息，直接回推一次。
+/// 两条通道：
+/// 1. `updateApplicationContext` 只送「清单」（标题、地点、日期、分类、精选、评分），体积很小；
+/// 2. 每张照片的原图用 `transferFile` 逐张送 —— applicationContext 有明显的体积上限，装不下大图。
 ///
-/// 只推送轻量快照（精选优先、最多 12 件、缩略图 120 像素、约 52 KB），
-/// 原图、摄影故事、AI 结果与 EXIF 始终留在 iPhone。
+/// 重传策略：按图片内容哈希去重，只有新增或改动过的照片才会重新排队；
+/// 全部作品都在清单里，手表端据此删除已被移除的作品。
+///
+/// 触发路径：数据变化 / App 回到前台 / WCSession 激活 / 手表下拉请求 / 设置页手动同步。
 @MainActor
 final class WatchPortfolioSync: NSObject, ObservableObject {
     static let shared = WatchPortfolioSync()
 
-    /// 「自动同步」开关，设置页与同步逻辑共用同一个键。
     static let autoSyncDefaultsKey = "lighttrace.watch.autoSync"
     private static let lastSyncDefaultsKey = "lighttrace.watch.lastSyncDate"
-    private static let payloadKey = "portfolioSnapshot"
+    private static let sentVersionsDefaultsKey = "lighttrace.watch.sentVersions"
+    private static let manifestKey = "manifest"
     private static let requestKey = "request"
 
     enum SyncStatus: Equatable {
         case idle
         case unsupported
         case syncing
-        case sent(count: Int)
+        case sent(count: Int, images: Int)
         case failed(String)
     }
 
     @Published private(set) var status: SyncStatus = .idle
     @Published private(set) var lastSyncedAt: Date?
-    /// 手表可达说明手表 App 正在前台、蓝牙/Wi-Fi 通路正常。
     @Published private(set) var isWatchReachable = false
+    /// 已成功送达过的原图数量（按内容哈希去重后的累计值）。
+    @Published private(set) var transferredImageCount = 0
 
     private weak var modelContainer: ModelContainer?
-    private var pendingSnapshot: Data?
     private var isSyncing = false
+    private var pendingPublish = false
+    private var debounceTask: Task<Void, Never>?
+    /// work.id → 已发送图片的内容哈希，用于跳过没变的照片。
+    private var sentVersions: [String: String]
 
     private override init() {
+        sentVersions = [:]
         super.init()
         if let stored = UserDefaults.standard.object(forKey: Self.lastSyncDefaultsKey) as? Date {
             lastSyncedAt = stored
         }
+        if let data = UserDefaults.standard.data(forKey: Self.sentVersionsDefaultsKey),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            sentVersions = decoded
+        }
+        transferredImageCount = sentVersions.count
     }
 
     var autoSyncEnabled: Bool {
@@ -66,30 +77,35 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
 
     // MARK: - 触发入口
 
-    /// 设置页「立即同步」：不受自动同步开关影响，点一次走一次。
+    /// 设置页「立即同步」：不受自动同步开关影响。
     func syncNow() {
         Task { await publish() }
     }
 
-    /// App 回到前台时调用：自动同步开着才推。
+    /// App 回到前台：自动同步开着才推。
     func handleAppActive() {
         guard autoSyncEnabled else { return }
         Task { await publish() }
     }
 
-    /// 作品集合发生可见变化后调用（新增、编辑、删除、改精选）。
-    /// 只更新待发快照，真正发送交给 `sendPendingSnapshotIfPossible`，避免批量导入时堆积传输任务。
+    /// 作品集合变化：合并短时间内的多次改动，避免批量导入时反复整轮同步。
     func updateSnapshot(works: [PhotoWork]) {
         guard autoSyncEnabled else { return }
-        guard let data = Self.makeSnapshotData(from: works) else { return }
-        pendingSnapshot = data
-        sendPendingSnapshotIfPossible()
+        debounceTask?.cancel()
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.publish()
+        }
     }
 
     // MARK: - 发送
 
     private func publish() async {
-        guard !isSyncing else { return }
+        guard !isSyncing else {
+            pendingPublish = true
+            return
+        }
         guard WCSession.isSupported() else {
             status = .unsupported
             return
@@ -98,42 +114,88 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
 
         isSyncing = true
         status = .syncing
-        defer { isSyncing = false }
+        defer {
+            isSyncing = false
+            if pendingPublish {
+                pendingPublish = false
+                Task { await publish() }
+            }
+        }
 
         let context = ModelContext(modelContainer)
         let works = (try? context.fetch(FetchDescriptor<PhotoWork>())) ?? []
-        guard let data = Self.makeSnapshotData(from: works) else {
-            status = .failed(L10n.text("快照生成失败。"))
-            return
-        }
-        pendingSnapshot = data
-        sendPendingSnapshotIfPossible()
-    }
-
-    private func sendPendingSnapshotIfPossible() {
-        guard let pendingSnapshot else { return }
         let session = WCSession.default
-        guard session.activationState == .activated else {
-            // 会话还没激活（例如刚启动）：快照留着，等 activationDidComplete 再发。
+        let activated = session.activationState == .activated
+
+        // 1) 清单：全部作品，精选优先，其次按创建时间倒序。
+        let ordered = works.sorted {
+            if $0.favoriteValue != $1.favoriteValue { return $0.favoriteValue && !$1.favoriteValue }
+            return $0.createdAt > $1.createdAt
+        }
+        let manifest = WatchManifest(updatedAt: Date(), works: ordered.map { WatchManifestItem(work: $0) })
+        guard let manifestData = try? JSONEncoder().encode(manifest) else {
+            status = .failed(L10n.text("清单生成失败。"))
             return
         }
-        do {
-            try session.updateApplicationContext([Self.payloadKey: pendingSnapshot])
-            self.pendingSnapshot = nil
+
+        if activated {
+            do {
+                try session.updateApplicationContext([Self.manifestKey: manifestData])
+            } catch {
+                status = .failed(L10n.format("清单发送失败：%@", error.localizedDescription))
+                return
+            }
+        }
+
+        // 2) 原图：只送新增或内容变化的照片，且不做任何缩放。
+        var queued = 0
+        var versions = sentVersions
+        let liveIDs = Set(ordered.map { $0.id.uuidString })
+        versions = versions.filter { liveIDs.contains($0.key) }
+
+        for work in ordered {
+            let id = work.id.uuidString
+            let digest = Self.digest(of: work.imageData)
+            if versions[id] == digest { continue }
+            guard activated, let fileURL = Self.writeTemporaryImage(work.imageData, id: work.id) else { continue }
+            let transfer = session.transferFile(fileURL, metadata: ["id": id])
+            if transfer.isTransferring { queued += 1 }
+            versions[id] = digest
+        }
+
+        sentVersions = versions
+        persistVersions()
+
+        if activated {
             let now = Date()
             lastSyncedAt = now
             UserDefaults.standard.set(now, forKey: Self.lastSyncDefaultsKey)
             isWatchReachable = session.isReachable
-            status = .sent(count: Self.snapshotWorkCount(in: pendingSnapshot))
-        } catch {
-            status = .failed(error.localizedDescription)
+            transferredImageCount = versions.count
+            status = .sent(count: ordered.count, images: queued)
         }
     }
 
-    private static func snapshotWorkCount(in data: Data) -> Int {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let works = object["works"] as? [Any] else { return 0 }
-        return works.count
+    private func persistVersions() {
+        if let data = try? JSONEncoder().encode(sentVersions) {
+            UserDefaults.standard.set(data, forKey: Self.sentVersionsDefaultsKey)
+        }
+    }
+
+    private static func digest(of data: Data) -> String {
+        SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 原图直写临时文件交给 WatchConnectivity，不做缩放。
+    private static func writeTemporaryImage(_ data: Data, id: UUID) -> URL? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("watch-sync-\(id.uuidString).jpg")
+        do {
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
     }
 
     // MARK: - 手表回传
@@ -145,18 +207,8 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
         guard let work = try? context.fetch(descriptor).first else { return }
         work.favoriteValue = isFavorite
         try? context.save()
-
-        let allWorks = (try? context.fetch(FetchDescriptor<PhotoWork>())) ?? []
-        // 手表改过精选属于用户操作，即使关掉自动同步也回推一次，保证两端一致。
-        guard let data = Self.makeSnapshotData(from: allWorks) else { return }
-        pendingSnapshot = data
-        sendPendingSnapshotIfPossible()
-    }
-
-    // MARK: - 快照
-
-    static func makeSnapshotData(from works: [PhotoWork]) -> Data? {
-        try? JSONEncoder().encode(WatchPortfolioSnapshot.make(from: works))
+        // 手表改精选属于用户操作，即使关掉自动同步也回推一次清单。
+        Task { await publish() }
     }
 }
 
@@ -180,7 +232,7 @@ extension WatchPortfolioSync: WCSessionDelegate {
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
     nonisolated func sessionDidDeactivate(_ session: WCSession) {
-        // 换配对手表后必须重新激活，否则后续快照不再送达。
+        // 换配对手表后必须重新激活，否则后续传输不再送达。
         session.activate()
     }
 
@@ -192,7 +244,6 @@ extension WatchPortfolioSync: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         if message[Self.requestKey] as? String != nil {
-            // 手表主动要，属于用户操作，不受自动同步开关影响。
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.publish()
@@ -208,54 +259,30 @@ extension WatchPortfolioSync: WCSessionDelegate {
     nonisolated func session(_ watchSession: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         self.session(watchSession, didReceiveMessage: userInfo)
     }
+
+    nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        // 传输结束后清理临时文件，原图仍保留在 SwiftData 里。
+        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+    }
 }
 
-// MARK: - 快照格式
+// MARK: - 清单结构（与手表端 WatchManifestItem 字段一一对应）
 
-/// 与手表端 `WatchPortfolioItem` 的字段必须一一对应，改动要两边同时改。
-private struct WatchPortfolioSnapshot: Codable {
+struct WatchManifest: Codable {
     let updatedAt: Date
-    let works: [WatchPortfolioItem]
-
-    static func make(from works: [PhotoWork]) -> Self {
-        let orderedWorks = works.sorted {
-            if $0.favoriteValue != $1.favoriteValue { return $0.favoriteValue && !$1.favoriteValue }
-            return $0.createdAt > $1.createdAt
-        }
-
-        // applicationContext 有大小限制。按数据预算逐项添加，确保在普通蜂窝/蓝牙场景也可靠。
-        var items: [WatchPortfolioItem] = []
-        var usedBytes = 0
-        let byteBudget = 52_000
-        for work in orderedWorks {
-            guard items.count < 12 else { break }
-            let thumbnail = compactThumbnail(for: work)
-            let item = WatchPortfolioItem(work: work, thumbnailData: thumbnail)
-            guard let encoded = try? JSONEncoder().encode(item) else { continue }
-            guard usedBytes + encoded.count <= byteBudget else { continue }
-            items.append(item)
-            usedBytes += encoded.count
-        }
-        return .init(updatedAt: Date(), works: items)
-    }
-
-    private static func compactThumbnail(for work: PhotoWork) -> Data? {
-        let source = work.thumbnailData ?? work.imageData
-        return ImageProcessor.prepareForStorage(data: source, maxDimension: 120, compressionQuality: 0.58)
-    }
+    let works: [WatchManifestItem]
 }
 
-private struct WatchPortfolioItem: Codable {
+struct WatchManifestItem: Codable {
     let id: UUID
     let title: String
     let locationName: String
     let shootingDate: Date
     let category: String
-    let isFavorite: Bool
+    var isFavorite: Bool
     let rating: Int
-    let thumbnailData: Data?
 
-    init(work: PhotoWork, thumbnailData: Data?) {
+    init(work: PhotoWork) {
         id = work.id
         title = work.displayTitle
         locationName = work.locationName
@@ -263,7 +290,6 @@ private struct WatchPortfolioItem: Codable {
         category = work.category
         isFavorite = work.favoriteValue
         rating = work.ratingValue
-        self.thumbnailData = thumbnailData
     }
 }
 #endif

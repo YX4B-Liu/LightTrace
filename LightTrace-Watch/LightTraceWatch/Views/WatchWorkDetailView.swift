@@ -5,6 +5,8 @@ struct WatchWorkDetailView: View {
     @EnvironmentObject private var store: WatchPortfolioStore
     let work: WatchPortfolioItem
 
+    @State private var image: UIImage?
+
     private var currentWork: WatchPortfolioItem {
         store.works.first(where: { $0.id == work.id }) ?? work
     }
@@ -12,9 +14,25 @@ struct WatchWorkDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                WatchThumbnail(data: currentWork.thumbnailData)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 145)
+                // 这里用的是同步过来的原图，不是缩略图。
+                Group {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(.tertiary)
+                            .frame(height: 150)
+                            .overlay {
+                                VStack(spacing: 6) {
+                                    Image(systemName: "photo").foregroundStyle(.secondary)
+                                    Text("原图传输中").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 Text(currentWork.title).font(.headline)
                 if !currentWork.locationName.isEmpty {
@@ -37,21 +55,8 @@ struct WatchWorkDetailView: View {
             .padding(.horizontal, 2)
         }
         .navigationTitle("作品")
-    }
-}
-
-struct WatchThumbnail: View {
-    let data: Data?
-
-    var body: some View {
-        Group {
-            if let data, let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Rectangle().fill(.tertiary)
-                    .overlay { Image(systemName: "photo").foregroundStyle(.secondary) }
-            }
+        .task(id: store.receivedImageCount) {
+            image = store.fullImage(for: currentWork.id)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
