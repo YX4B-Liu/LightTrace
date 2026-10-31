@@ -1,12 +1,14 @@
 # LightTrace 工程总览
 
-> 2026-10-31 由 DeepSeek Harness 拆分整理。拆分原因、验证记录与回退方式见交付文档
-> `LightTrace_v5.5-Watch构建报告_2026-10-31.md`（在会话工作区的 `lighttrace-handoff/` 下）。
+> 2026-10-31 由 DeepSeek Harness 拆分整理。
+> **本目录 `~/Documents/XCode/LightTrace` 是唯一权威工程位置**，Codex 目录里的副本已归档，
+> 不要再在别处改代码。拆分原因、验证记录与回退方式见会话工作区
+> `lighttrace-handoff/LightTrace_v5.5-Watch构建报告_2026-10-31.md`。
 
 ## 一、目录结构
 
 ```
-wo/
+~/Documents/XCode/LightTrace/
 ├── LightTrace-iOS/                 # iPhone / iPad / Mac Catalyst —— 日常开发主工程
 │   ├── LightTrace.xcodeproj        #   只剩 LightTrace 一个 target
 │   ├── LightTrace/                 #   45 个 Swift 文件 + Assets + 双语 strings
@@ -15,7 +17,9 @@ wo/
 ├── LightTrace-Watch/               # watchOS 独立工程
 │   ├── LightTraceWatch.xcodeproj   #   单 target watchOS App（SwiftUI，watchOS 10+）
 │   └── LightTraceWatch/            #   5 个 Swift 文件 + Assets.xcassets
-└── _archive/                       # 拆分前的原工程 + 旧 DerivedData（勿删，回退用）
+├── LightTrace.png                  # 图标源图
+├── work/                           # 旧的 Xcode DerivedData（已在 .gitignore，可删）
+└── _archive/                       # 5.4.1 旧版原样快照（已在 .gitignore，勿删）
 ```
 
 **为什么拆**：拆分前 Watch app 以「target 依赖 + Embed Watch Content」焊在 iPhone target 上，
@@ -94,5 +98,8 @@ WatchPortfolioItem     { id, title, locationName, shootingDate, category, isFavo
 ## 五、注意事项
 
 - `_archive/` 里是拆分前的完整原工程（含 `Embed Watch Content` 的旧 pbxproj）。任何时候想回到拆分前，从那里取。
-- 工程仍**没有 Git**。动结构或改数据模型前，先建仓库或 `rsync` 一份基线。
+- 本目录已建立 Git 仓库（首个提交 `5334d3a`，69 个文件入库）。`work/`、`_archive/`、`outputs/` 已排除。
+  改完先 `git status` 看差异、`git commit` 留基线；出错直接 `git checkout .` 回退。
+- 提交身份目前是仓库本地配置（`Junwei Liu / junwei@local`），要换成本人信息：
+  `git config user.name "你的名字"; git config user.email "你的邮箱"`。
 - 两台设备上的版本号要一起升：iPhone 在 `LightTrace-iOS`，手表在 `LightTrace-Watch`，两边 `CURRENT_PROJECT_VERSION` 目前都是 13。
