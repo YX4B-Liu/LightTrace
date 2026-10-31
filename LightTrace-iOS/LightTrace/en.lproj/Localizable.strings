@@ -1,0 +1,209 @@
+/* Core navigation */
+"光迹" = "LightTrace";
+"记录光线经过的地方" = "Tracing the places light has touched";
+"作品" = "Gallery";
+"视频" = "Slideshow";
+"足迹" = "Footprints";
+"设置" = "Settings";
+"添加作品" = "Add Work";
+"编辑作品" = "Edit Work";
+"批量添加作品" = "Add Multiple Works";
+"取消" = "Cancel";
+"保存" = "Save";
+"完成" = "Done";
+"选择" = "Select";
+"删除" = "Delete";
+"编辑" = "Edit";
+"添加" = "Add";
+"重置" = "Reset";
+
+/* Settings */
+"应用语言" = "App Language";
+"跟随系统" = "Follow System";
+"选择“跟随系统”时，中文系统使用中文，其他系统使用英语。" = "When Follow System is selected, Chinese systems use Chinese and all other systems use English.";
+"Qwen API Key" = "Qwen API Key";
+"API Key 已安全保存在本机 Keychain" = "The API key is securely stored in this device's Keychain";
+"如何添加 Qwen API Key" = "How to Add a Qwen API Key";
+"1. 打开阿里云百炼模型市场并登录。" = "1. Open Alibaba Cloud Model Studio and sign in.";
+"2. 创建或复制 DashScope API Key。" = "2. Create or copy a DashScope API key.";
+"3. 返回此页面粘贴，然后点击“保存到 Keychain”。" = "3. Return here, paste it, then tap Save to Keychain.";
+"打开 Qwen API Key 页面" = "Open the Qwen API Key Page";
+"密钥只保存在这台设备的 Keychain 中，不会写入作品数据库。分析照片时，压缩副本会发送到 Qwen Cloud。" = "The key stays in this device's Keychain and is never stored in the works database. A compressed copy is sent to Qwen Cloud when analyzing a photo.";
+"关于" = "About";
+"版本" = "Version";
+"Qwen API Key 已配置" = "Qwen API Key Configured";
+"尚未配置 Qwen API Key" = "Qwen API Key Not Configured";
+"如需使用云端识别，请关闭此页面，打开底部“设置”Tab，在“Qwen API Key”中粘贴并保存密钥。" = "To use cloud analysis, close this screen, open the Settings tab, then paste and save your key under Qwen API Key.";
+"首次使用时，可在设置页查看获取和保存 API Key 的分步说明。" = "For first-time setup, see the step-by-step instructions in Settings.";
+"请先在设置页保存 Qwen API Key。" = "Save your Qwen API key in Settings first.";
+
+/* Gallery */
+"还没有摄影作品" = "No photography works yet";
+"添加你的第一张照片，记录它背后的地点与故事。" = "Add your first photo and record the place and story behind it.";
+"筛选与排序" = "Filter & Sort";
+"搜索标题、地点、故事或标签" = "Search titles, places, stories, or tags";
+"没有找到作品" = "No works found";
+"当前筛选暂无作品" = "No works match these filters";
+"可以调整筛选条件或重置筛选。" = "Adjust the filters or reset them.";
+"重置筛选" = "Reset Filters";
+"照片和作品信息将从本机永久删除，此操作无法撤销。" = "The photo and its information will be permanently deleted from this device. This cannot be undone.";
+"确定删除这件作品吗？" = "Delete this work?";
+"删除作品" = "Delete Work";
+"未命名作品" = "Untitled Work";
+
+/* Filters and categories */
+"全部" = "All";
+"风景" = "Landscape";
+"城市" = "City";
+"校园" = "Campus";
+"植物" = "Plants";
+"建筑" = "Architecture";
+"旅行" = "Travel";
+"其他" = "Other";
+"精选作品" = "Favorites";
+"快速筛选" = "Quick Filters";
+"仅看精选作品" = "Favorites Only";
+"仅看 4 星及以上" = "4 Stars & Up";
+"分类" = "Category";
+"作品分类" = "Category";
+"标签" = "Tags";
+"全部标签" = "All Tags";
+"拍摄年份" = "Year Taken";
+"年份" = "Year";
+"全部年份" = "All Years";
+"排序" = "Sort";
+"排序方式" = "Sort By";
+"排列顺序" = "Sort Order";
+"排列依据" = "Sort By";
+"排列方向" = "Direction";
+"拍摄时间" = "Date Taken";
+"导入时间" = "Date Added";
+"标题" = "Title";
+"升序" = "Ascending";
+"降序" = "Descending";
+"再次点击当前项目切换升降序" = "Tap the current item again to reverse the order";
+"最近拍摄" = "Newest Taken";
+"最早拍摄" = "Oldest Taken";
+"最近添加" = "Recently Added";
+"最早添加" = "Earliest Added";
+"评分从高到低" = "Rating: High to Low";
+"评分从低到高" = "Rating: Low to High";
+"标题排序" = "Title";
+"标题升序" = "Title: A to Z";
+"标题降序" = "Title: Z to A";
+
+/* Add and edit */
+"选择照片" = "Choose Photos";
+"从系统相册选择照片" = "Choose from Photo Library";
+"重新选择照片（最多 12 张）" = "Choose Again (Up to 12)";
+"导入时先生成本地建议；展开作品并点击“分析照片”可使用 Qwen 云端识别。" = "Local suggestions are generated during import. Expand a work and tap Analyze Photo to use Qwen Cloud.";
+"Qwen 云端识别" = "Qwen Cloud Analysis";
+"输入新 Key 以更新" = "Enter a New Key";
+"输入 Qwen API Key" = "Enter Qwen API Key";
+"更新 API Key" = "Update API Key";
+"保存到 Keychain" = "Save to Keychain";
+"API Key 已保存在本机 Keychain" = "API key is stored in this device's Keychain";
+"点击分析会把压缩后的照片副本发送到 Qwen Cloud；失败或离线时自动使用本地识别。" = "Analysis sends a compressed copy to Qwen Cloud. Local analysis is used if the request fails or the device is offline.";
+"API Key获取请到https://bailian.console.aliyun.com/cn-beijing?tab=model#/model-market" = "Get an API key at https://bailian.console.aliyun.com/cn-beijing?tab=model#/model-market";
+"作品标题（可留空）" = "Title (Optional)";
+"拍摄地点（必填）" = "Location (Required)";
+"拍摄日期" = "Date Taken";
+"纬度" = "Latitude";
+"经度" = "Longitude";
+"摄影故事" = "Photography Story";
+"写下照片背后的故事……" = "Write the story behind this photo…";
+"作品评分" = "Rating";
+"评分" = "Rating";
+"AI图片介绍" = "AI Photo Description";
+"已读取照片中的拍摄参数" = "Photo metadata was read";
+"分析照片" = "Analyze Photo";
+"正在分析照片……" = "Analyzing photo…";
+"请填写地点，并检查经纬度范围。" = "Enter a location and check the coordinate ranges.";
+"移除此照片" = "Remove This Photo";
+"已有本地建议，可继续修改" = "Local suggestions added; you can edit them";
+"本地识别到地点：%@" = "Location recognized on device: %@";
+"基本信息" = "Basic Information";
+"作品管理" = "Work Management";
+
+/* Detail */
+"全屏查看原图" = "View Original Full Screen";
+"AI 图片简介" = "AI Photo Description";
+"AI 分析与评分" = "AI Analysis & Rating";
+"正在进行 AI 分析与评分……" = "Running AI analysis and rating…";
+"为这张照片写下故事" = "Write a story for this photo";
+"拍摄位置" = "Photo Location";
+"地图位置" = "Map Location";
+"设为精选" = "Add to Favorites";
+"取消精选" = "Remove from Favorites";
+"拍摄参数" = "Camera Details";
+"相机" = "Camera";
+"镜头" = "Lens";
+"焦距" = "Focal Length";
+"光圈" = "Aperture";
+"快门" = "Shutter";
+"尺寸" = "Dimensions";
+"原始拍摄时间" = "Original Capture Date";
+"未读取到拍摄参数" = "No camera details were found";
+
+/* Tags */
+"输入标签" = "Enter a tag";
+"每张作品最多保存 20 个标签。" = "Each work can have up to 20 tags.";
+"这个标签已经存在。" = "This tag already exists.";
+"标签已限制为 20 个字符。" = "Tags are limited to 20 characters.";
+
+/* Map and slideshow */
+"还没有摄影足迹" = "No photography footprints yet";
+"添加带有经纬度的作品后，它们会出现在这里。" = "Works with coordinates will appear here.";
+"摄影足迹" = "Photography Footprints";
+"查看详情" = "View Details";
+"关闭信息卡" = "Close Info Card";
+"还没有可播放的作品" = "No works to play yet";
+"添加照片后，这里会自动生成本地幻灯片。" = "Add photos to create a local slideshow.";
+"下一张照片" = "Next Photo";
+"暂停" = "Pause";
+"播放" = "Play";
+
+/* AI and status */
+"API Key 已更新。" = "API key updated.";
+"已使用本次导入的云端分析缓存，没有重复请求" = "Using the cached cloud analysis from this import";
+"正在调用 Qwen Cloud……" = "Contacting Qwen Cloud…";
+"已使用 Qwen 云端识别，可继续修改" = "Qwen Cloud analysis added; you can edit it";
+"已读取本地缓存的 AI 分析结果，没有重复请求。" = "Using the saved AI analysis; no duplicate request was made.";
+"请先在添加作品页保存 Qwen API Key。" = "Save your Qwen API key on the Add Work screen first.";
+"请先将 Qwen API Key 保存到 Keychain。" = "Save the Qwen API key to Keychain first.";
+"保存失败，请稍后重试。" = "Could not save. Try again later.";
+"无法处理这张照片。" = "This photo could not be processed.";
+"Qwen 返回了无法识别的内容。" = "Qwen returned an unreadable response.";
+"API Key 不能为空。" = "The API key cannot be empty.";
+"Keychain 操作失败（%d）。" = "Keychain operation failed (%d).";
+"AI 简介正在切换为当前语言……" = "Updating the AI description to the current language…";
+"AI 简介暂时无法翻译，将在联网后重试。" = "The AI description could not be translated. It will retry when a connection is available.";
+
+/* iCloud status retained for future sync version */
+"正在准备 iCloud…" = "Preparing iCloud…";
+"正在同步至 iCloud…" = "Syncing to iCloud…";
+"正在从 iCloud 更新…" = "Updating from iCloud…";
+"已与 iCloud 同步" = "Synced with iCloud";
+"请登录 iCloud 以同步作品" = "Sign in to iCloud to sync works";
+"此设备限制了 iCloud 同步" = "iCloud sync is restricted on this device";
+"暂时无法确认 iCloud 状态" = "The iCloud status is temporarily unavailable";
+"iCloud 暂时不可用，稍后会自动重试" = "iCloud is temporarily unavailable and will retry later";
+"iCloud 暂时不可用，作品仍保存在本机" = "iCloud is temporarily unavailable; works remain on this device";
+"iCloud 同步未完成，系统稍后会自动重试" = "iCloud sync did not finish and will retry later";
+
+/* L10n.format keys */
+"正在处理第 %d 张，共 %d 张" = "Processing photo %1$d of %2$d";
+"有 %d 张照片无法读取，请重新选择。" = "%d photos could not be read. Choose them again.";
+"保存 %d 张" = "Save %d";
+"已选择 %d 项" = "%d Selected";
+"确定删除选中的 %d 件作品吗？" = "Delete the selected %d works?";
+"已启用 %d 项筛选 · %@" = "%1$d filters · %2$@";
+"没有与“%@”匹配的摄影作品。" = "No photography works match “%@”.";
+"%d 星" = "%d Stars";
+"AI 评分为 %d 星；标签已合并，摄影故事未被修改。" = "AI rating: %d stars. Tags were merged and the photography story was not changed.";
+"AI 分析失败：%@" = "AI analysis failed: %@";
+"云端不可用，已使用本地识别：%@" = "Cloud unavailable. Local analysis was used: %@";
+"Qwen 请求失败（HTTP %d）。" = "Qwen request failed (HTTP %d).";
+"删除标签 %@" = "Delete tag %@";
+"查看“%@”详情" = "View details for “%@”";
+"等效 %.0f mm" = "%.0f mm equivalent";

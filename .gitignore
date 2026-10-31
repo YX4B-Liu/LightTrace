@@ -1,0 +1,13 @@
+# Xcode 构建产物
+work/
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# 本地归档（旧版本快照，不入库）
+_archive/
+
+# 导出物
+outputs/
