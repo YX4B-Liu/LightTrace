@@ -9,18 +9,23 @@
 
 ```
 ~/Documents/XCode/LightTrace/
-├── LightTrace-iOS/                 # iPhone / iPad / Mac Catalyst —— 日常开发主工程
-│   ├── LightTrace.xcodeproj        #   只剩 LightTrace 一个 target
+├── LightTrace.xcodeproj            # 单一工程：LightTrace + LightTrace Watch 两个 target
+├── LightTrace-iOS/                 # iPhone / iPad / Mac Catalyst 源码
 │   ├── LightTrace/                 #   45 个 Swift 文件 + Assets + 双语 strings
 │   ├── Config/LightTrace-Info.plist
-│   └── README.md                   #   应用功能说明（拆分前就有）
-├── LightTrace-Watch/               # watchOS 独立工程
-│   ├── LightTraceWatch.xcodeproj   #   单 target watchOS App（SwiftUI，watchOS 9+）
+│   └── README.md
+├── LightTrace-Watch/               # watchOS 源码
 │   └── LightTraceWatch/            #   5 个 Swift 文件 + Assets.xcassets
 ├── LightTrace.png                  # 图标源图
 ├── work/                           # 旧的 Xcode DerivedData（已在 .gitignore，可删）
-└── _archive/                       # 5.4.1 旧版原样快照（已在 .gitignore，勿删）
+└── _archive/                       # 5.4.1 旧版 + 拆开时的两个旧工程（勿删）
 ```
+
+> 2026-11-01：**又合并回一个工程了**。原因是 Apple 的配套规则——手表 App 必须内嵌在 iPhone 的
+> .app 里（`LightTrace.app/Watch/LightTrace Watch.app`），否则 iOS 一律认为"未安装手表版 App"，
+> `WCSession` 直接拒绝通信。源码仍然分 `LightTrace-iOS/` 与 `LightTrace-Watch/` 两个文件夹。
+> 内嵌由 `LightTrace` target 的「Embed Watch Content」脚本阶段完成（Xcode 对手写拷贝阶段的
+> 跨平台复制会静默跳过，脚本版可验证、行为确定）。
 
 **为什么拆**：拆分前 Watch app 以「target 依赖 + Embed Watch Content」焊在 iPhone target 上，
 本机缺少 watchOS 26.5 平台组件，Xcode 会直接拒绝**整个** scheme（连 iPhone 都编不了）。
@@ -166,3 +171,27 @@ WatchPortfolioItem     { id, title, locationName, shootingDate, category, isFavo
 验证方式：iOS/手表均 `BUILD SUCCEEDED`；模拟器实测开关颜色、Apple Watch 分区、
 `Provider → DeepSeek`（默认值已写入容器 `lighttrace.ai.provider/model`）；
 `curl` 复现 DeepSeek 401，确认返回结构与错误映射一致。
+
+## 九、2026-11-01 修复：手表 App 未内嵌导致无法同步
+
+**现象**：iPhone 端提示"尚未安装手表版 App"，照片同步不了。
+
+**原因**：之前拆成两个独立工程后，手表 App 不在 iPhone 的包里。iOS 判断"配套手表 App 是否安装"
+是看自己 bundle 里有没有 `Watch/<watch app>.app`，没有就永远报未安装，`updateApplicationContext` 直接失败。
+这不是同步代码的问题。
+
+**修复**：合并为单工程（源码目录不变），并让 `LightTrace` target 把手表产物拷进
+`$(CONTENTS_FOLDER_PATH)/Watch`。验证：
+
+```
+$ ls LightTrace.app/Watch/
+LightTrace Watch.app
+
+$ plutil -p LightTrace.app/Watch/LightTrace Watch.app/Info.plist
+CFBundleIdentifier             = com.Junwei-Liu.LightTrace.watchkitapp
+WKCompanionAppBundleIdentifier = com.Junwei-Liu.LightTrace
+```
+
+**使用**：打开 `LightTrace.xcodeproj` → scheme `LightTrace` → 跑在你的 iPhone 16 Pro 上。
+Xcode 安装时会把手表 App 一并推到已配对的手表；之后手表端才能出现在"已安装"列表里。
+（前提仍是：手表解锁、开发者模式开启、靠近 Mac。）
