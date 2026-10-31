@@ -8,11 +8,7 @@ struct WatchGalleryView: View {
         NavigationStack {
             List {
                 if store.works.isEmpty {
-                    ContentUnavailableView(
-                        "等待 iPhone 同步",
-                        systemImage: "iphone.and.arrow.forward",
-                        description: Text("打开 iPhone 上的光迹后，最近作品会出现在这里。")
-                    )
+                    WatchEmptyStateView()
                 } else {
                     if !store.favorites.isEmpty {
                         Section("精选") {
@@ -50,5 +46,27 @@ private struct WatchWorkRow: View {
             Spacer(minLength: 0)
             if work.isFavorite { Image(systemName: "star.fill").foregroundStyle(.yellow).font(.caption) }
         }
+    }
+}
+
+
+/// watchOS 9 起没有系统 `ContentUnavailableView`，这里手写等价空状态，
+/// 保持与系统观感一致的层级：图标 → 标题 → 说明。
+private struct WatchEmptyStateView: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "iphone.and.arrow.forward")
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(.secondary)
+            Text("等待 iPhone 同步")
+                .font(.headline)
+            Text("打开 iPhone 上的光迹后，最近作品会出现在这里。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .listRowBackground(Color.clear)
     }
 }

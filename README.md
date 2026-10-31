@@ -15,7 +15,7 @@
 │   ├── Config/LightTrace-Info.plist
 │   └── README.md                   #   应用功能说明（拆分前就有）
 ├── LightTrace-Watch/               # watchOS 独立工程
-│   ├── LightTraceWatch.xcodeproj   #   单 target watchOS App（SwiftUI，watchOS 10+）
+│   ├── LightTraceWatch.xcodeproj   #   单 target watchOS App（SwiftUI，watchOS 9+）
 │   └── LightTraceWatch/            #   5 个 Swift 文件 + Assets.xcassets
 ├── LightTrace.png                  # 图标源图
 ├── work/                           # 旧的 Xcode DerivedData（已在 .gitignore，可删）
@@ -57,12 +57,21 @@ open LightTrace-Watch/LightTraceWatch.xcodeproj   # scheme 选 LightTrace Watch
 
 - Bundle ID `com.Junwei-Liu.LightTrace.watchkitapp`
 - `WKCompanionAppBundleIdentifier = com.Junwei-Liu.LightTrace`，`WKApplication = true`
-- 最低 watchOS 10.0，`TARGETED_DEVICE_FAMILY = 4`（仅手表）
+- 最低 **watchOS 9.0**，`TARGETED_DEVICE_FAMILY = 4`（仅手表）
 
-**当前环境限制**：本机 Xcode 26.6 只装了 iOS 26.5 运行时，没有 watchOS 平台组件，
-所以 Xcode 会提示 `watchOS 26.5 must be installed`，**无法在这里运行或安装到手表**。
-装好之后（Xcode → Settings → Components）即可直接用 `LightTrace Watch` scheme 跑到
-已配对的 Apple Watch（系统里能看到「Liu's Apple Watch」）。
+本机已装 watchOS 26.5 运行时（2026-10-31）。模拟器实测：
+
+```bash
+xcodebuild -project LightTraceWatch.xcodeproj -scheme "LightTrace Watch" \
+  -destination 'platform=watchOS Simulator,name=Apple Watch Series 11 (46mm)' \
+  -derivedDataPath /tmp/lt-watch-sim build          # → BUILD SUCCEEDED
+
+xcrun simctl boot 1CA76408-047D-437B-B8A0-4F797A084B0A
+xcrun simctl install  <UDID> "/tmp/lt-watch-sim/Build/Products/Debug-watchsimulator/LightTrace Watch.app"
+xcrun simctl launch   <UDID> com.Junwei-Liu.LightTrace.watchkitapp
+```
+
+真机（`Liu's Apple Watch`）需要 Personal Team 签名后再跑一次。
 
 ## 三、两个工程之间的数据契约
 
@@ -103,3 +112,15 @@ WatchPortfolioItem     { id, title, locationName, shootingDate, category, isFavo
 - 提交身份目前是仓库本地配置（`Junwei Liu / junwei@local`），要换成本人信息：
   `git config user.name "你的名字"; git config user.email "你的邮箱"`。
 - 两台设备上的版本号要一起升：iPhone 在 `LightTrace-iOS`，手表在 `LightTrace-Watch`，两边 `CURRENT_PROJECT_VERSION` 目前都是 13。
+
+## 六、watchOS 9 兼容与图标（2026-10-31 补）
+
+- 部署目标由 10.0 降到 **9.0**：`WATCHOS_DEPLOYMENT_TARGET = 9.0`（Debug/Release 各一处）。
+- `ContentUnavailableView`（watchOS 10 才有）已替换为手写的 `WatchEmptyStateView`，
+  观感保持一致：图标 → 标题 → 说明。用 `swiftc -target arm64_32-apple-watchos9.0 -typecheck`
+  验证过五个源文件在 9.0 下无 API 可用性问题。
+- 图标与 iPhone 完全一致：直接使用 iPhone 工程里的
+  `LightTrace-iOS/LightTrace/Assets.xcassets/AppIcon.appiconset/AppIcon.png`
+  （它是根目录 `LightTrace.png` 去掉透明通道后的 1024×1024 版本），
+  watch 端 `Contents.json` 声明为 `platform: watchos, universal, 1024x1024`。
+  两边的图标文件 md5 相同（`3d287d76…`），将来换图标要一起换。
