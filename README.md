@@ -124,3 +124,32 @@ WatchPortfolioItem     { id, title, locationName, shootingDate, category, isFavo
   （它是根目录 `LightTrace.png` 去掉透明通道后的 1024×1024 版本），
   watch 端 `Contents.json` 声明为 `platform: watchos, universal, 1024x1024`。
   两边的图标文件 md5 相同（`3d287d76…`），将来换图标要一起换。
+
+## 七、云端 AI 多服务商与手表同步（2026-10-31 晚）
+
+### AI：不再只绑 Qwen
+
+| 服务商 | 模型 | 图片输入 | 说明 |
+|---|---|---|---|
+| 阿里云百炼 | `qwen3.6-flash` | ✅ | 原有实现，compatible-mode，沿用旧 Key |
+| DeepSeek | `deepseek-flash`（V4.1-Flash-1017） | ✅ | `https://api.deepseek.com`，一张图最多 1024 tokens |
+| DeepSeek | `deepseek-v4-pro` | ❌ | 官方文档明确不支持图像，只用于 AI 简介的文本翻译 |
+
+- 目录在 `LightTrace/Models/AIProvider.swift`，请求在 `LightTrace/Services/AIVisionService.swift`，
+  两者是**唯一**知道 baseURL / 模型 ID 的地方，视图只读目录。
+- 选了不支持图片的模型时，设置页出现橙色提示，分析入口直接拒绝并回退本地 Vision。
+- 思考模式两家字段不同：DeepSeek `{"thinking":{"type":"disabled"}}`，Qwen `enable_thinking: false`，
+  都由 `BodyOptions` 按服务商注入；不传 `temperature`（DeepSeek 思考模式会忽略它）。
+- Keychain 按服务商分区：`com.lighttrace.qwen-cloud` / `com.lighttrace.deepseek-cloud`，
+  **切换服务商不会覆盖另一个的 Key**。
+
+### 手表同步：自动 + 手动
+
+| 触发 | 场景 |
+|---|---|
+| 自动 | 作品增删改、App 回到前台、WCSession 激活 |
+| 手动 | 设置页 → Apple Watch → 「立即同步」 |
+| 手表请求 | 手表列表下拉刷新，发 `request: sync` 让 iPhone 回推 |
+
+同一份 `WatchPortfolioSync` 里三条路径都走 `publish()`，状态（同步中 / 已推送 N 件 / 失败原因）
+和上次同步时间直接显示在设置页，方便判断到底是"没同步"还是"同步失败"。
