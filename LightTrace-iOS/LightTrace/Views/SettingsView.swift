@@ -216,6 +216,25 @@ struct SettingsView: View {
             }
             .disabled(watchSync.status == .syncing)
 
+            // 真实进度：分母是本轮需要送达的张数，分子是已经确认送达的张数。
+            if watchSync.syncTotal > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressView(value: watchSync.syncProgress)
+                        .progressViewStyle(.linear)
+                        .tint(.green)
+                    HStack {
+                        Text(L10n.text("原图上传进度"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(watchSync.syncCompleted)/\(watchSync.syncTotal)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
             if let watchStatusText {
                 Text(watchStatusText)
                     .font(.caption)
@@ -274,8 +293,8 @@ struct SettingsView: View {
     }
 
     private var versionText: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "5.7"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "15"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "5.7.1"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "16"
         return "\(version) (\(build))"
     }
 

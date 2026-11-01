@@ -22,7 +22,7 @@
 "跟随系统" = "Follow System";
 "选择“跟随系统”时，中文系统使用中文，其他系统使用英语。" = "When Follow System is selected, Chinese systems use Chinese and all other systems use English.";
 "Qwen API Key" = "Qwen API Key";
-"API Key 已安全保存在本机 Keychain" = "The API key is securely stored in this device's Keychain";
+"API Key 已安全保存在本机 Keychain" = "The APxI key is securely stored in this device's Keychain";
 "如何添加 Qwen API Key" = "How to Add a Qwen API Key";
 "1. 打开阿里云百炼模型市场并登录。" = "1. Open Alibaba Cloud Model Studio and sign in.";
 "2. 创建或复制 DashScope API Key。" = "2. Create or copy a DashScope API key.";

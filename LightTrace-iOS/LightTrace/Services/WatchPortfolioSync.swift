@@ -40,10 +40,23 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
     /// 已成功送达过的原图数量（按内容哈希去重后的累计值）。
     @Published private(set) var transferredImageCount = 0
 
+    /// 本轮同步的总张数与已完成张数——UI 上的 "x/y" 与进度条都来自这里。
+    @Published private(set) var syncTotal = 0
+    @Published private(set) var syncCompleted = 0
+    /// 是否有一轮原图传输正在进行。
+    @Published private(set) var isTransferringImages = false
+
+    var syncProgress: Double {
+        guard syncTotal > 0 else { return 0 }
+        return min(1, Double(syncCompleted) / Double(syncTotal))
+    }
+
     private weak var modelContainer: ModelContainer?
     private var isSyncing = false
     private var pendingPublish = false
     private var debounceTask: Task<Void, Never>?
+    /// 本轮已排队、还没回报完成的照片 id。
+    private var queuedIDs: Set<String> = []
     /// work.id → 已发送图片的内容哈希，用于跳过没变的照片。
     private var sentVersions: [String: String]
 
@@ -148,20 +161,37 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
         }
 
         // 2) 原图：只送新增或内容变化的照片，且不做任何缩放。
-        var queued = 0
         var versions = sentVersions
         let liveIDs = Set(ordered.map { $0.id.uuidString })
         versions = versions.filter { liveIDs.contains($0.key) }
 
+        // 进度以「本轮需要送达的张数」为分母：已经是最新的照片直接算完成，
+        // 这样进度条从 0 走到满，而不是一上来就从半截开始。
+        var roundQueued: Set<String> = []
+        var alreadyCurrent = 0
+
         for work in ordered {
             let id = work.id.uuidString
             let digest = Self.digest(of: work.imageData)
-            if versions[id] == digest { continue }
-            guard activated, let fileURL = Self.writeTemporaryImage(work.imageData, id: work.id) else { continue }
+            if versions[id] == digest {
+                alreadyCurrent += 1
+                continue
+            }
+            guard activated, let fileURL = Self.writeTemporaryImage(work.imageData, id: work.id) else {
+                // 会话没激活或写盘失败：这一张留到下一轮，不计入完成。
+                continue
+            }
             let transfer = session.transferFile(fileURL, metadata: ["id": id])
-            if transfer.isTransferring { queued += 1 }
-            versions[id] = digest
+            if transfer.isTransferring {
+                roundQueued.insert(id)
+                versions[id] = digest
+            }
         }
+
+        queuedIDs = roundQueued
+        syncTotal = ordered.count
+        syncCompleted = alreadyCurrent
+        isTransferringImages = !roundQueued.isEmpty
 
         sentVersions = versions
         persistVersions()
@@ -172,7 +202,9 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
             UserDefaults.standard.set(now, forKey: Self.lastSyncDefaultsKey)
             isWatchReachable = session.isReachable
             transferredImageCount = versions.count
-            status = .sent(count: ordered.count, images: queued)
+            status = roundQueued.isEmpty
+                ? .sent(count: ordered.count, images: 0)
+                : .sent(count: ordered.count, images: roundQueued.count)
         }
     }
 
@@ -195,6 +227,20 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
             return url
         } catch {
             return nil
+        }
+    }
+
+    /// 一张原图传完（成功或失败）时推进 "x/y" 与进度条。
+    private func handleTransferFinished(id: String?, failed: Bool) {
+        if let id, queuedIDs.contains(id) {
+            queuedIDs.remove(id)
+            if !failed { syncCompleted = min(syncTotal, syncCompleted + 1) }
+        }
+        isTransferringImages = !queuedIDs.isEmpty
+        if !isTransferringImages {
+            status = failed
+                ? .failed(L10n.text("部分原图传输失败，可再次同步重试。"))
+                : .sent(count: syncTotal, images: 0)
         }
     }
 
@@ -263,6 +309,12 @@ extension WatchPortfolioSync: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         // 传输结束后清理临时文件，原图仍保留在 SwiftData 里。
         try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+
+        let id = fileTransfer.file.metadata?["id"] as? String
+        let failed = error != nil
+        Task { @MainActor [weak self] in
+            self?.handleTransferFinished(id: id, failed: failed)
+        }
     }
 }
 
@@ -319,7 +371,11 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
     @Published private(set) var lastSyncedAt: Date?
     @Published private(set) var isWatchReachable = false
     @Published private(set) var transferredImageCount = 0
+    @Published private(set) var syncTotal = 0
+    @Published private(set) var syncCompleted = 0
+    @Published private(set) var isTransferringImages = false
 
+    var syncProgress: Double { 0 }
     var autoSyncEnabled: Bool { false }
 
     private override init() { super.init() }

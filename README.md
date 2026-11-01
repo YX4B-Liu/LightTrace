@@ -276,3 +276,14 @@ open LightTrace.xcodeproj    # scheme 选 LightTrace Watch，目的地选手表�
 4. 首次安装需要挂载开发者镜像（`ddiServicesAvailable: true`），通常 1–2 分钟。
 
 Personal Team 的签名 7 天过期，过期后重跑一次脚本即可。
+
+## 十二、v5.7.1（Build 16）：同步进度条
+
+设置页 → Apple Watch 里新增真实进度条，右侧跟 `x/y`：
+
+- 分母 `y` = 本轮需要送达的原图张数（全部作品数量）
+- 分子 `x` = 已经确认送达的张数（`WCSessionDelegate.session(_:didFinish:)` 回调驱动）
+- 已经是最新的照片一开始就计入分子，进度条从 0 走到 100%，不会一上来就从半截开始
+- 传输失败时进度条停在原位，并给出「部分原图传输失败，可再次同步重试。」
+
+进度是**回调实测**，不是定时器估的：每张原图送达后由系统回调推进一次。
