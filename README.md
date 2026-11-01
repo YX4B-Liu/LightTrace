@@ -138,7 +138,6 @@ WatchPortfolioItem     { id, title, locationName, shootingDate, category, isFavo
 |---|---|---|---|
 | 阿里云百炼 | `qwen3.6-flash` | ✅ | 原有实现，compatible-mode，沿用旧 Key |
 | DeepSeek | `deepseek-flash`（V4.1-Flash-1017） | ✅ | `https://api.deepseek.com`，一张图最多 1024 tokens |
-| DeepSeek | `deepseek-v4-pro` | ❌ | 官方文档明确不支持图像，只用于 AI 简介的文本翻译 |
 
 - 目录在 `LightTrace/Models/AIProvider.swift`，请求在 `LightTrace/Services/AIVisionService.swift`，
   两者是**唯一**知道 baseURL / 模型 ID 的地方，视图只读目录。
@@ -216,3 +215,64 @@ Xcode 安装时会把手表 App 一并推到已配对的手表；之后手表端
 **传输的是原图，省内存只是渲染手段**。
 
 **注意**：首次同步几十张原图会比较慢，请把 iPhone 保持在前台；之后只传有变化的照片。
+
+## 十一、2026-11-01：Mac 支持 + 手表安装方式（版本号不变，仍 5.7 / 15）
+
+### Mac 上运行（Mac Catalyst）
+
+`LightTrace` target 已开启：
+
+```
+SUPPORTS_MACCATALYST = YES
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES
+SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx"
+```
+
+即：**在 Mac 上跑的是 iPad 布局的 Catalyst 版**（宽屏时自动变成侧栏式双栏）。
+构建/运行：
+
+```bash
+open LightTrace.xcodeproj
+# scheme 选 LightTrace，目的地选「My Mac (Designed for iPad)」或「My Mac (Mac Catalyst)」
+```
+
+命令行验证：
+
+```bash
+xcodebuild -project LightTrace.xcodeproj -scheme LightTrace \
+  -destination 'platform=macOS,variant=Mac Catalyst' build
+# → BUILD SUCCEEDED
+```
+
+Mac 上没有 WatchConnectivity 通道，因此 `WatchPortfolioSync` 提供了一份 Catalyst 空实现：
+设置页里 Apple Watch 分区仍会显示，但状态固定为「此设备不支持与 Apple Watch 同步」，
+不会假装成功。照片、地图、AI、导入导出等功能在 Mac 上照常可用。
+
+### 手表 App 怎么装到物理手表
+
+**注意：在 Xcode 里 Run iPhone 的 scheme 不会把手表 App 装到手表上。**
+两者是同一个工程里的两个 target，但运行目标不同：
+
+| 想装什么 | 选哪个 scheme | 目的设备 |
+|---|---|---|
+| iPhone / iPad / Mac 的 App | `LightTrace` | 你的 iPhone 16 Pro / My Mac |
+| 手表 App | `LightTrace Watch` | Liu's Apple Watch |
+
+装手表 App 有两种方式：
+
+```bash
+# 方式一：脚本（构建 + 安装一步到位）
+./scripts/install-watch.sh
+
+# 方式二：Xcode
+open LightTrace.xcodeproj    # scheme 选 LightTrace Watch，目的地选手表，Run
+```
+
+**前提**（缺一不可，这也是之前一直卡在"正在连接"的原因）：
+
+1. 手表已与 iPhone 配对，iPhone 就在旁边并且已解锁；
+2. 手表解锁、**放在充电器上**、靠近 Mac；
+3. 手表已开「设置 → 隐私与安全性 → 开发者模式」；
+4. 首次安装需要挂载开发者镜像（`ddiServicesAvailable: true`），通常 1–2 分钟。
+
+Personal Team 的签名 7 天过期，过期后重跑一次脚本即可。

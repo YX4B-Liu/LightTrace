@@ -218,7 +218,7 @@
 "1. 打开 %@ 控制台并登录。" = "1. Open the %@ console and sign in.";
 "2. 创建或复制 %@。" = "2. Create or copy your %@.";
 "3. 回到此页面粘贴，然后点击“保存到 Keychain”。" = "3. Come back here, paste it, then tap “Save to Keychain”.";
-"AI 只负责描述与建议：标题、分类、标签、简介都可以改，摄影故事永远以你写的为准。" = "AI only suggests. Titles, categories, tags and descriptions are editable; your story text always wins.";
+"AI 只负责描述与建议：标题、分类、标签、简介都可以改，摄影故事永远由你书写。" = "AI only suggests. Titles, categories, tags and descriptions are editable; your story text always wins.";
 "AI 识别" = "AI Recognition";
 "Apple Watch" = "Apple Watch";
 "上次同步" = "Last Sync";

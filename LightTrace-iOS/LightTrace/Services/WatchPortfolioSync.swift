@@ -292,4 +292,42 @@ struct WatchManifestItem: Codable {
         rating = work.ratingValue
     }
 }
+
+// MARK: - Mac Catalyst
+
+#else
+
+import SwiftData
+
+/// Mac Catalyst 上没有 Apple Watch 通道。这里保留同名 API，
+/// 让设置页、App 入口照常编译；状态固定为「不支持」，界面会如实显示，
+/// 而不是假装同步成功。
+@MainActor
+final class WatchPortfolioSync: NSObject, ObservableObject {
+    static let shared = WatchPortfolioSync()
+    static let autoSyncDefaultsKey = "lighttrace.watch.autoSync"
+
+    enum SyncStatus: Equatable {
+        case idle
+        case unsupported
+        case syncing
+        case sent(count: Int, images: Int)
+        case failed(String)
+    }
+
+    @Published private(set) var status: SyncStatus = .unsupported
+    @Published private(set) var lastSyncedAt: Date?
+    @Published private(set) var isWatchReachable = false
+    @Published private(set) var transferredImageCount = 0
+
+    var autoSyncEnabled: Bool { false }
+
+    private override init() { super.init() }
+
+    func start(with modelContainer: ModelContainer) {}
+    func syncNow() {}
+    func handleAppActive() {}
+    func updateSnapshot(works: [PhotoWork]) {}
+}
+
 #endif
