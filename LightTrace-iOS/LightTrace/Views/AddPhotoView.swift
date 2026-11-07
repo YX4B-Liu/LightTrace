@@ -466,4 +466,4 @@ private extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-//COPYRIGHT FOR LITE
+// © 2026 LITE
