@@ -465,3 +465,5 @@ private enum AnalyzeError: LocalizedError {
 private extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
+
+//COPYRIGHT FOR LITE
