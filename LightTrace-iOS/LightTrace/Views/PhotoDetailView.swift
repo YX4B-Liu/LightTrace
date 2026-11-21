@@ -71,8 +71,7 @@ struct PhotoDetailView: View {
         }
         .sheet(isPresented: $isShowingShareSheet) {
             if let posterImage {
-                ShareSheet(items: [posterImage])
-                    .presentationDetents([.medium, .large])
+                PosterPreviewView(poster: posterImage)
             }
         }
         .alert("分享", isPresented: Binding(

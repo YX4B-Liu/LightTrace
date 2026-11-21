@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 import SwiftData
 import PhotosUI
@@ -10,6 +11,7 @@ struct AddPhotoView: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var drafts: [PhotoDraft] = []
     @State private var isProcessing = false
+    @State private var locationTarget: LocationTarget?
     @State private var processedCount = 0
     @State private var totalCount = 0
     @State private var activeLoadID = UUID()
@@ -91,7 +93,15 @@ struct AddPhotoView: View {
                     Section {
                         DisclosureGroup(isExpanded: $draft.isExpanded) {
                             TextField("作品标题（可留空）", text: $draft.title)
-                            TextField("拍摄地点（必填）", text: $draft.locationName)
+                            HStack {
+                                TextField("拍摄地点（必填）", text: $draft.locationName)
+                                Button {
+                                    locationTarget = LocationTarget(id: draft.id)
+                                } label: {
+                                    Image(systemName: "map")
+                                }
+                                .buttonStyle(.borderless)
+                            }
                             DatePicker("拍摄日期", selection: $draft.shootingDate, displayedComponents: .date)
                             Picker("作品分类", selection: $draft.category) {
                                 ForEach(PhotoCategory.allCases) { item in
@@ -439,6 +449,10 @@ struct AddPhotoView: View {
     }
 }
 
+private struct LocationTarget: Identifiable {
+    let id: UUID
+}
+
 private struct PhotoDraft: Identifiable {
     let id = UUID()
     let imageData: Data
@@ -460,6 +474,11 @@ private struct PhotoDraft: Identifiable {
     var analysisStatus: String?
     var hasCloudAnalysis: Bool
     var isExpanded: Bool
+
+    var parsedCoordinate: CLLocationCoordinate2D? {
+        guard let lat = parsedLatitude, let lon = parsedLongitude else { return nil }
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+    }
 
     var parsedLatitude: Double? { Double(latitude.trimmingCharacters(in: .whitespaces)) }
     var parsedLongitude: Double? { Double(longitude.trimmingCharacters(in: .whitespaces)) }

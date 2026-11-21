@@ -10,8 +10,11 @@ struct FilterAndSortView: View {
         NavigationStack {
             Form {
                 Section("快速筛选") {
+                    // 只给开关上绿色：其余控件保持系统默认（深色白、浅色黑）
                     Toggle("仅看精选作品", isOn: $viewModel.favoritesOnly)
+                        .tint(.green)
                     Toggle("仅看 4 星及以上", isOn: $viewModel.fourStarsOnly)
+                        .tint(.green)
                 }
 
                 Section("分类") {
@@ -54,8 +57,6 @@ struct FilterAndSortView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            // 根视图的 .tint(.primary) 会让开关在深色模式变成白底白钮，这里显式用绿色反差色
-            .tint(.green)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
             .navigationTitle("筛选与排序")
