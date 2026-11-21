@@ -205,6 +205,18 @@ struct AddPhotoView: View {
             .frame(maxWidth: 780)
             .frame(maxWidth: .infinity)
             .navigationTitle(L10n.text(drafts.count > 1 ? "批量添加作品" : "添加作品"))
+            .sheet(item: $locationTarget) { target in
+                let draft = drafts.first(where: { $0.id == target.id })
+                LocationPickerView(
+                    initialCoordinate: draft?.parsedCoordinate,
+                    initialName: draft?.locationName ?? ""
+                ) { coordinate, name in
+                    guard let index = drafts.firstIndex(where: { $0.id == target.id }) else { return }
+                    drafts[index].latitude = String(format: "%.6f", coordinate.latitude)
+                    drafts[index].longitude = String(format: "%.6f", coordinate.longitude)
+                    if !name.isEmpty { drafts[index].locationName = name }
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(isProcessing)
             .onAppear {

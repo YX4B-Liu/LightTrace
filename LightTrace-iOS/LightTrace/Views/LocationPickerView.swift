@@ -2,14 +2,15 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
-/// 给没有 GPS 的照片补拍摄地点：地图上拖到位置，或搜索地名直接跳过去。
+/// 给没有 GPS 的照片补拍摄地点。
+/// 交互：**点地图任意位置落针**，或搜索地名直接跳过去；确认后回填经纬度与地点名。
 struct LocationPickerView: View {
     var onConfirm: (CLLocationCoordinate2D, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var completer = LocalSearchCompleter()
     @State private var camera: MapCameraPosition
-    @State private var center: CLLocationCoordinate2D
+    @State private var pin: CLLocationCoordinate2D?
     @State private var address: String
     @State private var isResolving = false
 
@@ -21,35 +22,34 @@ struct LocationPickerView: View {
         self.onConfirm = onConfirm
         let start = initialCoordinate ?? CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737)
         _camera = State(initialValue: .region(
-            MKCoordinateRegion(center: start, span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02))
+            MKCoordinateRegion(center: start, span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05))
         ))
-        _center = State(initialValue: start)
+        _pin = State(initialValue: initialCoordinate)
         _address = State(initialValue: initialName)
     }
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .top) {
-                Map(position: $camera)
-                    .mapStyle(.standard)
-                    .onMapCameraChange(frequency: .onEnd) { context in
-                        center = context.region.center
-                        resolveAddress(center)
+            MapReader { proxy in
+                Map(position: $camera, interactionModes: [.pan, .zoom]) {
+                    if let pin {
+                        Marker("拍摄地点", coordinate: pin)
+                            .tint(.red)
                     }
-                    .ignoresSafeArea(edges: .bottom)
-
-                // 固定在屏幕中心的地图针
-                Image(systemName: "mappin.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(.red, .white)
-                    .offset(y: -17)
-                    .allowsHitTesting(false)
-
-                searchPanel
+                }
+                .mapStyle(.standard)
+                // 点地图落针：用 SpatialTapGesture 取屏幕点，再换算成经纬度
+                .simultaneousGesture(
+                    SpatialTapGesture()
+                        .onEnded { value in
+                            guard let coordinate = proxy.convert(value.location, from: .local) else { return }
+                            dropPin(at: coordinate)
+                        }
+                )
             }
-            .safeAreaInset(edge: .bottom) {
-                bottomBar
-            }
+            .ignoresSafeArea(edges: .bottom)
+            .safeAreaInset(edge: .top) { searchPanel }
+            .safeAreaInset(edge: .bottom) { bottomBar }
             .navigationTitle("选择拍摄地点")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -110,7 +110,7 @@ struct LocationPickerView: View {
                         }
                     }
                 }
-                .frame(maxHeight: 220)
+                .frame(maxHeight: 200)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.top, 8)
             }
@@ -123,7 +123,7 @@ struct LocationPickerView: View {
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "mappin.and.ellipse").foregroundStyle(.secondary)
-                Text(address.isEmpty ? "拖动地图选择位置" : address)
+                Text(pin == nil ? "点击地图任意位置放置图钉" : (address.isEmpty ? "已选定位置" : address))
                     .font(.footnote)
                     .lineLimit(2)
                 Spacer()
@@ -131,24 +131,34 @@ struct LocationPickerView: View {
             }
 
             Button {
-                onConfirm(center, address)
+                guard let pin else { return }
+                onConfirm(pin, address)
                 dismiss()
             } label: {
                 Text("使用此地点")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor))
+                    .background(
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(pin == nil ? Color.gray.opacity(0.35) : Color.accentColor)
+                    )
                     .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
+            .disabled(pin == nil)
         }
         .padding(16)
         .background(.bar)
     }
 
+    private func dropPin(at coordinate: CLLocationCoordinate2D) {
+        pin = coordinate
+        resolveAddress(coordinate)
+    }
+
     private func moveTo(_ coordinate: CLLocationCoordinate2D, name: String) {
-        center = coordinate
+        pin = coordinate
         address = name
         withAnimation(.easeInOut(duration: 0.35)) {
             camera = .region(MKCoordinateRegion(
@@ -164,12 +174,14 @@ struct LocationPickerView: View {
         CLGeocoder().reverseGeocodeLocation(location, preferredLocale: Locale(identifier: "zh_Hans_CN")) { placemarks, _ in
             Task { @MainActor in
                 isResolving = false
-                guard let place = placemarks?.first else { return }
-                let name = place.name
+                guard let place = placemarks?.first else {
+                    address = String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
+                    return
+                }
+                address = place.name
                     ?? place.locality
                     ?? place.administrativeArea
                     ?? String(format: "%.5f, %.5f", coordinate.latitude, coordinate.longitude)
-                address = name
             }
         }
     }
