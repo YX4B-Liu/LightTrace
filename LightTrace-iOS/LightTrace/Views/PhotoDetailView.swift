@@ -13,6 +13,11 @@ struct PhotoDetailView: View {
     @State private var aiStatus: String?
     @State private var highResolutionImage: UIImage?
     @State private var isShowingOriginal = false
+    // 分享
+    @State private var posterImage: UIImage?
+    @State private var isShowingShareSheet = false
+    @State private var isRenderingPoster = false
+    @State private var shareMessage: String?
     @State private var descriptionLanguageAttempt: String?
 
     private let tagColumns = [GridItem(.adaptive(minimum: 72), spacing: 8)]
@@ -42,6 +47,41 @@ struct PhotoDetailView: View {
         .statusBarHidden(isShowingOriginal)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { Button("编辑") { isEditing = true } }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        sharePoster()
+                    } label: {
+                        Label("分享海报", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        saveOriginalToAlbum()
+                    } label: {
+                        Label("保存原图到相册", systemImage: "square.and.arrow.down")
+                    }
+                } label: {
+                    if isRenderingPoster {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+                .disabled(isRenderingPoster)
+            }
+        }
+        .sheet(isPresented: $isShowingShareSheet) {
+            if let posterImage {
+                ShareSheet(items: [posterImage])
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .alert("分享", isPresented: Binding(
+            get: { shareMessage != nil },
+            set: { if !$0 { shareMessage = nil } }
+        )) {
+            Button("好", role: .cancel) { shareMessage = nil }
+        } message: {
+            Text(shareMessage ?? "")
         }
         .sheet(isPresented: $isEditing) { EditPhotoView(work: work) }
         .confirmationDialog("确定删除这件作品吗？", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
@@ -290,6 +330,35 @@ struct PhotoDetailView: View {
             aiStatus = nil
         } catch {
             aiStatus = L10n.text("AI 简介暂时无法翻译，将在联网后重试。")
+        }
+    }
+
+    // MARK: - 分享
+
+    private func sharePoster() {
+        guard !isRenderingPoster else { return }
+        isRenderingPoster = true
+        Task { @MainActor in
+            defer { isRenderingPoster = false }
+            guard let poster = PosterRenderer.render(work: work) else {
+                shareMessage = "海报生成失败。"
+                return
+            }
+            posterImage = poster
+            isShowingShareSheet = true
+        }
+    }
+
+    private func saveOriginalToAlbum() {
+        Task { @MainActor in
+            switch await PhotoLibrarySaver.saveOriginal(of: work) {
+            case .saved:
+                shareMessage = "原图已保存到系统相册。"
+            case .denied:
+                shareMessage = "没有相册写入权限。请到 设置 → 光迹 → 照片 中允许「添加照片」。"
+            case .failed(let reason):
+                shareMessage = "保存失败：\(reason)"
+            }
         }
     }
 

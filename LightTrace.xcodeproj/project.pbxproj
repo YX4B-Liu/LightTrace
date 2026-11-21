@@ -267,6 +267,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = LightTrace;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose photos and save them in your local photography portfolio.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "保存作品原图到系统相册时需要添加照片的权限。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -299,6 +300,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = LightTrace;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Choose photos and save them in your local photography portfolio.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "保存作品原图到系统相册时需要添加照片的权限。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

@@ -5,6 +5,9 @@ import SwiftData
 struct PhotoCardView: View {
     @Environment(\.modelContext) private var modelContext
     let work: PhotoWork
+    @State private var posterImage: UIImage?
+    @State private var isShowingShareSheet = false
+    @State private var shareMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -56,10 +59,56 @@ struct PhotoCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .task(id: work.id) { await backfillThumbnailIfNeeded() }
+        // 长按作品：分享海报 / 保存原图
+        .contextMenu {
+            Button {
+                sharePoster()
+            } label: {
+                Label("分享海报", systemImage: "square.and.arrow.up")
+            }
+            Button {
+                saveOriginalToAlbum()
+            } label: {
+                Label("保存原图到相册", systemImage: "square.and.arrow.down")
+            }
+        }
+        .sheet(isPresented: $isShowingShareSheet) {
+            if let posterImage {
+                ShareSheet(items: [posterImage])
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .alert("分享", isPresented: Binding(
+            get: { shareMessage != nil },
+            set: { if !$0 { shareMessage = nil } }
+        )) {
+            Button("好", role: .cancel) { shareMessage = nil }
+        } message: {
+            Text(shareMessage ?? "")
+        }
     }
 
     /// 只在旧作品卡片真正进入屏幕时补缩略图，避免启动时批量处理。
     @MainActor
+    private func sharePoster() {
+        guard let poster = PosterRenderer.render(work: work) else {
+            shareMessage = "海报生成失败。"
+            return
+        }
+        posterImage = poster
+        isShowingShareSheet = true
+    }
+
+    private func saveOriginalToAlbum() {
+        Task { @MainActor in
+            switch await PhotoLibrarySaver.saveOriginal(of: work) {
+            case .saved: shareMessage = "原图已保存到系统相册。"
+            case .denied: shareMessage = "没有相册写入权限。请到 设置 → 光迹 → 照片 中允许「添加照片」。"
+            case .failed(let reason): shareMessage = "保存失败：\(reason)"
+            }
+        }
+    }
+
     private func backfillThumbnailIfNeeded() async {
         guard work.thumbnailData == nil,
               await ThumbnailBackfillService.shared.claim(work.id) else { return }

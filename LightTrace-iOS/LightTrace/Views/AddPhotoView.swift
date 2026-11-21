@@ -26,12 +26,12 @@ struct AddPhotoView: View {
                 Section("选择照片") {
                     PhotosPicker(
                         selection: $pickerItems,
-                        maxSelectionCount: 12,
+                        maxSelectionCount: 30,
                         matching: .images,
                         preferredItemEncoding: .current
                     ) {
                         Label(
-                            L10n.text(drafts.isEmpty ? "从系统相册选择照片" : "重新选择照片（最多 12 张）"),
+                            L10n.text(drafts.isEmpty ? "从系统相册选择照片" : "重新选择照片（最多 30 张）"),
                             systemImage: "photo.stack"
                         )
                         .frame(maxWidth: .infinity)
@@ -53,7 +53,7 @@ struct AddPhotoView: View {
                         }
                     }
 
-                    Text(L10n.format("导入时先生成本地建议；展开作品并点击“分析照片”可使用 %@ 云端识别。", AIConfiguration.provider.displayName))
+                    Text(L10n.format("导入后会先给出本地建议；联网且已配置 Key 时会自动用 %@ 分析，无需手动点击。", AIConfiguration.provider.displayName))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -316,6 +316,24 @@ struct AddPhotoView: View {
                     errorMessage = L10n.format("有 %d 张照片无法读取，请重新选择。", failedCount)
                 }
             }
+
+            // 联网 + 已配置 Key：自动逐张送云端分析，不再需要用户点按钮
+            await autoAnalyzeAll()
+        }
+    }
+
+    /// 导入完成后自动分析。串行执行，避免一次并发十几个请求。
+    private func autoAnalyzeAll() async {
+        guard NetworkMonitor.shared.isOnline,
+              AIConfiguration.hasAPIKey,
+              AIConfiguration.supportsVision else { return }
+
+        let pendingIDs = await MainActor.run {
+            drafts.filter { !$0.hasCloudAnalysis }.map(\.id)
+        }
+        for id in pendingIDs {
+            if Task.isCancelled { return }
+            await analyzeDraft(id: id)
         }
     }
 
