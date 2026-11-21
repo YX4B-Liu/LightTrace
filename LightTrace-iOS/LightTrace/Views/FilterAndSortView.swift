@@ -54,6 +54,8 @@ struct FilterAndSortView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
+            // 根视图的 .tint(.primary) 会让开关在深色模式变成白底白钮，这里显式用绿色反差色
+            .tint(.green)
             .frame(maxWidth: 680)
             .frame(maxWidth: .infinity)
             .navigationTitle("筛选与排序")

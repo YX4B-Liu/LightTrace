@@ -39,6 +39,9 @@ final class PhotoWork {
     var longitude: Double = 0
     @Attribute(.externalStorage) var imageData: Data = Data()
     @Attribute(.externalStorage) var thumbnailData: Data?
+    /// 导入时的原始文件字节（HEIC/JPEG/DNG 原样保留），用于「保存原图」时不留画质损失。
+    /// 旧数据为 nil，导出时退回 imageData。
+    @Attribute(.externalStorage) var originalImageData: Data?
     var createdAt: Date = Date()
 
     init(

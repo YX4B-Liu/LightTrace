@@ -247,7 +247,8 @@ struct AddPhotoView: View {
                         return PreparedPhoto(
                             imageData: storedData,
                             thumbnailData: thumbnailData,
-                            exif: EXIFMetadataReader.metadata(from: originalData)
+                            exif: EXIFMetadataReader.metadata(from: originalData),
+                            originalData: originalData
                         )
                     }).value else {
                         throw PhotoLoadError.invalidImage
@@ -273,6 +274,7 @@ struct AddPhotoView: View {
 
                     let draft = PhotoDraft(
                         imageData: storedData,
+                        originalImageData: originalData,
                         title: analysis.suggestedTitle,
                         locationName: resolvedLocation ?? "",
                         shootingDate: metadata.originalDate ?? Date(),
@@ -422,6 +424,7 @@ struct AddPhotoView: View {
                 imageData: draft.imageData,
                 thumbnailData: draft.thumbnailData
             )
+            work.originalImageData = draft.originalImageData
             modelContext.insert(work)
             insertedWorks.append(work)
         }
@@ -439,6 +442,7 @@ struct AddPhotoView: View {
 private struct PhotoDraft: Identifiable {
     let id = UUID()
     let imageData: Data
+    let originalImageData: Data?
     var title: String
     var locationName: String
     var shootingDate: Date
@@ -473,6 +477,8 @@ private struct PreparedPhoto: Sendable {
     let imageData: Data
     let thumbnailData: Data?
     let exif: PhotoEXIFMetadata
+    /// 未经任何处理的原始文件字节。
+    let originalData: Data
 }
 
 private enum AnalyzeError: LocalizedError {
