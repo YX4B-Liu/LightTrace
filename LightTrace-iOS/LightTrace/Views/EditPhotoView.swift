@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 import SwiftData
 
@@ -11,6 +12,7 @@ struct EditPhotoView: View {
     @State private var locationName: String
     @State private var shootingDate: Date
     @State private var category: PhotoCategory
+    @State private var isPickingLocation = false
     @State private var latitude: String
     @State private var longitude: String
     @State private var story: String
@@ -31,6 +33,11 @@ struct EditPhotoView: View {
         _tags = State(initialValue: work.tagList)
         _isFavorite = State(initialValue: work.favoriteValue)
         _rating = State(initialValue: work.ratingValue)
+    }
+
+    private var parsedCoordinate: CLLocationCoordinate2D? {
+        guard let lat = parsedLatitude, let lon = parsedLongitude else { return nil }
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
     }
 
     private var parsedLatitude: Double? { Double(latitude.trimmingCharacters(in: .whitespaces)) }
@@ -57,6 +64,11 @@ struct EditPhotoView: View {
                 }
 
                 Section("地图位置") {
+                    Button {
+                        isPickingLocation = true
+                    } label: {
+                        Label("在地图上选择地点", systemImage: "map")
+                    }
                     TextField("纬度", text: $latitude).keyboardType(.numbersAndPunctuation)
                     TextField("经度", text: $longitude).keyboardType(.numbersAndPunctuation)
                 }
@@ -86,6 +98,16 @@ struct EditPhotoView: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
             .navigationTitle("编辑作品")
+            .sheet(isPresented: $isPickingLocation) {
+                LocationPickerView(
+                    initialCoordinate: parsedCoordinate,
+                    initialName: locationName
+                ) { coordinate, name in
+                    latitude = String(format: "%.6f", coordinate.latitude)
+                    longitude = String(format: "%.6f", coordinate.longitude)
+                    if !name.isEmpty { locationName = name }
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

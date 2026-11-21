@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 import SwiftData
 import MapKit
@@ -18,6 +19,7 @@ struct PhotoDetailView: View {
     @State private var isShowingShareSheet = false
     @State private var isRenderingPoster = false
     @State private var shareMessage: String?
+    @State private var isPickingLocation = false
     @State private var descriptionLanguageAttempt: String?
 
     private let tagColumns = [GridItem(.adaptive(minimum: 72), spacing: 8)]
@@ -59,6 +61,11 @@ struct PhotoDetailView: View {
                     } label: {
                         Label("保存原图到相册", systemImage: "square.and.arrow.down")
                     }
+                    Button {
+                        isPickingLocation = true
+                    } label: {
+                        Label("在地图上修改地点", systemImage: "map")
+                    }
                 } label: {
                     if isRenderingPoster {
                         ProgressView()
@@ -72,6 +79,19 @@ struct PhotoDetailView: View {
         .sheet(isPresented: $isShowingShareSheet) {
             if let posterImage {
                 PosterPreviewView(poster: posterImage)
+            }
+        }
+        .sheet(isPresented: $isPickingLocation) {
+            LocationPickerView(
+                initialCoordinate: work.latitude == 0 && work.longitude == 0
+                    ? nil
+                    : CLLocationCoordinate2D(latitude: work.latitude, longitude: work.longitude),
+                initialName: work.locationName
+            ) { coordinate, name in
+                work.latitude = coordinate.latitude
+                work.longitude = coordinate.longitude
+                if !name.isEmpty { work.locationName = name }
+                try? modelContext.save()
             }
         }
         .alert("分享", isPresented: Binding(

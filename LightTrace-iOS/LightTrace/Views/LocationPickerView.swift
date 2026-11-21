@@ -141,9 +141,11 @@ struct LocationPickerView: View {
                     .padding(.vertical, 12)
                     .background(
                         RoundedRectangle(cornerRadius: 12)
-                            .fill(pin == nil ? Color.gray.opacity(0.35) : Color.accentColor)
+                            .fill(pin == nil ? Color.secondary.opacity(0.25) : Color.primary)
                     )
-                    .foregroundStyle(.white)
+                    // 用「系统背景色」作字色：深色模式下按钮底是白的、字是黑的，浅色模式相反，
+                    // 不会出现白底白字。
+                    .foregroundStyle(pin == nil ? Color.secondary : Color(uiColor: .systemBackground))
             }
             .buttonStyle(.plain)
             .disabled(pin == nil)
