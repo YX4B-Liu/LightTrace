@@ -18,7 +18,7 @@ struct LightTraceApp: App {
         let result = Self.makeModelContainer()
         modelContainer = result.container
         ICloudSyncMonitor.shared.configure(cloudStoreEnabled: result.cloudStoreEnabled)
-        // Watch 只接收小型快照，本地模式同样可用，不依赖 CloudKit。
+        // 手表通过 WatchConnectivity 接收作品清单和照片。
         WatchPortfolioSync.shared.start(with: modelContainer)
     }
 
@@ -28,7 +28,7 @@ struct LightTraceApp: App {
                 // 回到前台时补一次手表同步：WatchConnectivity 在后台不会持续推送。
                 .onChange(of: scenePhase) { _, newPhase in
                     guard newPhase == .active else { return }
-                    WatchPortfolioSync.shared.handleAppActive()
+                    WatchPortfolioSync.shared.scheduleAutoSync()
                 }
         }
         .modelContainer(modelContainer)

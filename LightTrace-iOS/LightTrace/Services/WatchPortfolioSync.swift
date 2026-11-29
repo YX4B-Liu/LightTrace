@@ -1,9 +1,21 @@
 import Combine
 import CryptoKit
 import Foundation
+import SwiftData
+
+enum WatchSyncStatus: Equatable {
+    case idle
+    case unsupported
+    case syncing
+    case sent(count: Int, images: Int)
+    case failed(String)
+}
+
+enum WatchSyncPreferences {
+    static let autoSyncKey = "lighttrace.watch.autoSync"
+}
 
 #if os(iOS) && !targetEnvironment(macCatalyst)
-import SwiftData
 import WatchConnectivity
 
 /// 把手表同步做成一件事：**全部作品 + 原图**。
@@ -20,31 +32,19 @@ import WatchConnectivity
 final class WatchPortfolioSync: NSObject, ObservableObject {
     static let shared = WatchPortfolioSync()
 
-    static let autoSyncDefaultsKey = "lighttrace.watch.autoSync"
     private static let lastSyncDefaultsKey = "lighttrace.watch.lastSyncDate"
-    private static let sentVersionsDefaultsKey = "lighttrace.watch.sentVersions"
+    // 旧缓存记录的是入队状态，不能用来判断文件已送达。
+    private static let deliveredVersionsKey = "lighttrace.watch.deliveredVersions"
     private static let manifestKey = "manifest"
-    private static let requestKey = "request"
+    private nonisolated static let requestKey = "request"
 
-    enum SyncStatus: Equatable {
-        case idle
-        case unsupported
-        case syncing
-        case sent(count: Int, images: Int)
-        case failed(String)
-    }
-
-    @Published private(set) var status: SyncStatus = .idle
+    @Published private(set) var status: WatchSyncStatus = .idle
     @Published private(set) var lastSyncedAt: Date?
     @Published private(set) var isWatchReachable = false
-    /// 已成功送达过的原图数量（按内容哈希去重后的累计值）。
-    @Published private(set) var transferredImageCount = 0
 
     /// 本轮同步的总张数与已完成张数——UI 上的 "x/y" 与进度条都来自这里。
     @Published private(set) var syncTotal = 0
     @Published private(set) var syncCompleted = 0
-    /// 是否有一轮原图传输正在进行。
-    @Published private(set) var isTransferringImages = false
 
     var syncProgress: Double {
         guard syncTotal > 0 else { return 0 }
@@ -52,29 +52,25 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
     }
 
     private weak var modelContainer: ModelContainer?
-    private var isSyncing = false
-    private var pendingPublish = false
     private var debounceTask: Task<Void, Never>?
     /// 本轮已排队、还没回报完成的照片 id。
     private var queuedIDs: Set<String> = []
-    /// work.id → 已发送图片的内容哈希，用于跳过没变的照片。
-    private var sentVersions: [String: String]
+    private var completedAtStart = 0
+    private var deliveredVersions: [String: String] = [:]
 
     private override init() {
-        sentVersions = [:]
         super.init()
         if let stored = UserDefaults.standard.object(forKey: Self.lastSyncDefaultsKey) as? Date {
             lastSyncedAt = stored
         }
-        if let data = UserDefaults.standard.data(forKey: Self.sentVersionsDefaultsKey),
+        if let data = UserDefaults.standard.data(forKey: Self.deliveredVersionsKey),
            let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
-            sentVersions = decoded
+            deliveredVersions = decoded
         }
-        transferredImageCount = sentVersions.count
     }
 
-    var autoSyncEnabled: Bool {
-        UserDefaults.standard.object(forKey: Self.autoSyncDefaultsKey) as? Bool ?? true
+    private var autoSyncEnabled: Bool {
+        UserDefaults.standard.object(forKey: WatchSyncPreferences.autoSyncKey) as? Bool ?? true
     }
 
     func start(with modelContainer: ModelContainer) {
@@ -92,53 +88,46 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
 
     /// 设置页「立即同步」：不受自动同步开关影响。
     func syncNow() {
-        Task { await publish() }
+        debounceTask?.cancel()
+        publish()
     }
 
-    /// App 回到前台：自动同步开着才推。
-    func handleAppActive() {
-        guard autoSyncEnabled else { return }
-        Task { await publish() }
-    }
-
-    /// 作品集合变化：合并短时间内的多次改动，避免批量导入时反复整轮同步。
-    func updateSnapshot(works: [PhotoWork]) {
+    /// 前台恢复、连接变化与作品变动共用防抖，避免连续读取数据库。
+    func scheduleAutoSync() {
         guard autoSyncEnabled else { return }
         debounceTask?.cancel()
         debounceTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            guard !Task.isCancelled else { return }
-            await self?.publish()
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled, let self, self.autoSyncEnabled else { return }
+            self.publish(reportUnavailable: false)
         }
     }
 
     // MARK: - 发送
 
-    private func publish() async {
-        guard !isSyncing else {
-            pendingPublish = true
-            return
-        }
+    private func publish(reportUnavailable: Bool = true) {
         guard WCSession.isSupported() else {
             status = .unsupported
             return
         }
-        guard let modelContainer else { return }
-
-        isSyncing = true
-        status = .syncing
-        defer {
-            isSyncing = false
-            if pendingPublish {
-                pendingPublish = false
-                Task { await publish() }
+        let session = WCSession.default
+        guard let modelContainer, session.activationState == .activated,
+              session.isPaired, session.isWatchAppInstalled else {
+            if reportUnavailable {
+                status = .failed(L10n.text("手表同步尚未就绪，请确认配对的手表已安装光迹。"))
             }
+            return
         }
 
         let context = ModelContext(modelContainer)
-        let works = (try? context.fetch(FetchDescriptor<PhotoWork>())) ?? []
-        let session = WCSession.default
-        let activated = session.activationState == .activated
+        let works: [PhotoWork]
+        do {
+            works = try context.fetch(FetchDescriptor<PhotoWork>())
+        } catch {
+            // 读取失败时不向手表发送一个会清除本地作品的空清单。
+            status = .failed(L10n.format("无法读取作品：%@", error.localizedDescription))
+            return
+        }
 
         // 1) 清单：全部作品，精选优先，其次按创建时间倒序。
         let ordered = works.sorted {
@@ -151,66 +140,47 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
             return
         }
 
-        if activated {
-            do {
-                try session.updateApplicationContext([Self.manifestKey: manifestData])
-            } catch {
-                status = .failed(L10n.format("清单发送失败：%@", error.localizedDescription))
-                return
-            }
+        do {
+            try session.updateApplicationContext([Self.manifestKey: manifestData])
+        } catch {
+            status = .failed(L10n.format("清单发送失败：%@", error.localizedDescription))
+            return
         }
 
-        // 2) 原图：只送新增或内容变化的照片，且不做任何缩放。
-        var versions = sentVersions
-        let liveIDs = Set(ordered.map { $0.id.uuidString })
-        versions = versions.filter { liveIDs.contains($0.key) }
+        let liveIDs = Set(works.map { $0.id.uuidString })
+        queuedIDs.formUnion(session.outstandingFileTransfers.compactMap { $0.file.metadata?["id"] as? String })
+        queuedIDs.formIntersection(liveIDs)
+        let liveVersions = deliveredVersions.filter { liveIDs.contains($0.key) }
+        if liveVersions != deliveredVersions {
+            deliveredVersions = liveVersions
+            persistVersions()
+        }
 
-        // 进度以「本轮需要送达的张数」为分母：已经是最新的照片直接算完成，
-        // 这样进度条从 0 走到满，而不是一上来就从半截开始。
-        var roundQueued: Set<String> = []
         var alreadyCurrent = 0
-
         for work in ordered {
             let id = work.id.uuidString
-            let digest = Self.digest(of: work.imageData)
-            if versions[id] == digest {
+            guard !queuedIDs.contains(id) else { continue }
+            let data = work.imageData
+            let digest = Self.digest(of: data)
+            if deliveredVersions[id] == digest {
                 alreadyCurrent += 1
                 continue
             }
-            guard activated, let fileURL = Self.writeTemporaryImage(work.imageData, id: work.id) else {
-                // 会话没激活或写盘失败：这一张留到下一轮，不计入完成。
-                continue
-            }
-            let transfer = session.transferFile(fileURL, metadata: ["id": id])
-            if transfer.isTransferring {
-                roundQueued.insert(id)
-                versions[id] = digest
-            }
+            guard let fileURL = Self.writeTemporaryImage(data) else { continue }
+            session.transferFile(fileURL, metadata: ["id": id, "digest": digest])
+            queuedIDs.insert(id)
         }
 
-        queuedIDs = roundQueued
         syncTotal = ordered.count
         syncCompleted = alreadyCurrent
-        isTransferringImages = !roundQueued.isEmpty
-
-        sentVersions = versions
-        persistVersions()
-
-        if activated {
-            let now = Date()
-            lastSyncedAt = now
-            UserDefaults.standard.set(now, forKey: Self.lastSyncDefaultsKey)
-            isWatchReachable = session.isReachable
-            transferredImageCount = versions.count
-            status = roundQueued.isEmpty
-                ? .sent(count: ordered.count, images: 0)
-                : .sent(count: ordered.count, images: roundQueued.count)
-        }
+        completedAtStart = alreadyCurrent
+        isWatchReachable = session.isReachable
+        updateProgressStatus()
     }
 
     private func persistVersions() {
-        if let data = try? JSONEncoder().encode(sentVersions) {
-            UserDefaults.standard.set(data, forKey: Self.sentVersionsDefaultsKey)
+        if let data = try? JSONEncoder().encode(deliveredVersions) {
+            UserDefaults.standard.set(data, forKey: Self.deliveredVersionsKey)
         }
     }
 
@@ -219,9 +189,9 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
     }
 
     /// 原图直写临时文件交给 WatchConnectivity，不做缩放。
-    private static func writeTemporaryImage(_ data: Data, id: UUID) -> URL? {
+    private static func writeTemporaryImage(_ data: Data) -> URL? {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("watch-sync-\(id.uuidString).jpg")
+            .appendingPathComponent("watch-sync-\(UUID().uuidString).jpg")
         do {
             try data.write(to: url, options: .atomic)
             return url
@@ -231,16 +201,26 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
     }
 
     /// 一张原图传完（成功或失败）时推进 "x/y" 与进度条。
-    private func handleTransferFinished(id: String?, failed: Bool) {
-        if let id, queuedIDs.contains(id) {
-            queuedIDs.remove(id)
-            if !failed { syncCompleted = min(syncTotal, syncCompleted + 1) }
+    private func handleTransferFinished(id: String, deliveredDigest: String?) {
+        if let deliveredDigest {
+            deliveredVersions[id] = deliveredDigest
+            persistVersions()
         }
-        isTransferringImages = !queuedIDs.isEmpty
-        if !isTransferringImages {
-            status = failed
-                ? .failed(L10n.text("部分原图传输失败，可再次同步重试。"))
-                : .sent(count: syncTotal, images: 0)
+        guard queuedIDs.remove(id) != nil else { return }
+        if deliveredDigest != nil { syncCompleted += 1 }
+        updateProgressStatus()
+    }
+
+    private func updateProgressStatus() {
+        if !queuedIDs.isEmpty {
+            status = .syncing
+        } else if syncCompleted < syncTotal {
+            status = .failed(L10n.text("部分原图传输失败，可再次同步重试。"))
+        } else {
+            let now = Date()
+            lastSyncedAt = now
+            UserDefaults.standard.set(now, forKey: Self.lastSyncDefaultsKey)
+            status = .sent(count: syncTotal, images: syncCompleted - completedAtStart)
         }
     }
 
@@ -252,9 +232,9 @@ final class WatchPortfolioSync: NSObject, ObservableObject {
         let descriptor = FetchDescriptor<PhotoWork>(predicate: #Predicate { $0.id == id })
         guard let work = try? context.fetch(descriptor).first else { return }
         work.favoriteValue = isFavorite
-        try? context.save()
+        do { try context.save() } catch { return }
         // 手表改精选属于用户操作，即使关掉自动同步也回推一次清单。
-        Task { await publish() }
+        syncNow()
     }
 }
 
@@ -269,9 +249,7 @@ extension WatchPortfolioSync: WCSessionDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.isWatchReachable = session.isReachable
-            if self.autoSyncEnabled {
-                await self.publish()
-            }
+            if activationState == .activated { self.scheduleAutoSync() }
         }
     }
 
@@ -288,12 +266,13 @@ extension WatchPortfolioSync: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {}
 
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor [weak self] in self?.scheduleAutoSync() }
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         if message[Self.requestKey] as? String != nil {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.publish()
-            }
+            Task { @MainActor [weak self] in self?.syncNow() }
             return
         }
         guard let identifier = message["favoriteWorkID"] as? String,
@@ -310,10 +289,10 @@ extension WatchPortfolioSync: WCSessionDelegate {
         // 传输结束后清理临时文件，原图仍保留在 SwiftData 里。
         try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
 
-        let id = fileTransfer.file.metadata?["id"] as? String
-        let failed = error != nil
+        guard let id = fileTransfer.file.metadata?["id"] as? String else { return }
+        let digest = error == nil ? fileTransfer.file.metadata?["digest"] as? String : nil
         Task { @MainActor [weak self] in
-            self?.handleTransferFinished(id: id, failed: failed)
+            self?.handleTransferFinished(id: id, deliveredDigest: digest)
         }
     }
 }
@@ -349,41 +328,24 @@ struct WatchManifestItem: Codable {
 
 #else
 
-import SwiftData
-
 /// Mac Catalyst 上没有 Apple Watch 通道。这里保留同名 API，
 /// 让设置页、App 入口照常编译；状态固定为「不支持」，界面会如实显示，
 /// 而不是假装同步成功。
 @MainActor
-final class WatchPortfolioSync: NSObject, ObservableObject {
+final class WatchPortfolioSync: ObservableObject {
     static let shared = WatchPortfolioSync()
-    static let autoSyncDefaultsKey = "lighttrace.watch.autoSync"
+    let status: WatchSyncStatus = .unsupported
+    let lastSyncedAt: Date? = nil
+    let isWatchReachable = false
+    let syncTotal = 0
+    let syncCompleted = 0
+    let syncProgress = 0.0
 
-    enum SyncStatus: Equatable {
-        case idle
-        case unsupported
-        case syncing
-        case sent(count: Int, images: Int)
-        case failed(String)
-    }
-
-    @Published private(set) var status: SyncStatus = .unsupported
-    @Published private(set) var lastSyncedAt: Date?
-    @Published private(set) var isWatchReachable = false
-    @Published private(set) var transferredImageCount = 0
-    @Published private(set) var syncTotal = 0
-    @Published private(set) var syncCompleted = 0
-    @Published private(set) var isTransferringImages = false
-
-    var syncProgress: Double { 0 }
-    var autoSyncEnabled: Bool { false }
-
-    private override init() { super.init() }
+    private init() {}
 
     func start(with modelContainer: ModelContainer) {}
     func syncNow() {}
-    func handleAppActive() {}
-    func updateSnapshot(works: [PhotoWork]) {}
+    func scheduleAutoSync() {}
 }
 
 #endif

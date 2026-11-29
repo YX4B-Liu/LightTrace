@@ -245,6 +245,11 @@
 "此设备不支持与 Apple Watch 同步。" = "This device cannot sync with Apple Watch.";
 "点击分析会把压缩后的照片副本发送到 %@；失败或离线时自动使用本地识别。" = "Analysis sends a compressed copy to %@. If it fails or you are offline, on-device recognition is used.";
 "照片只在你主动点击识别时上传，发送的是长边 1024 像素的压缩副本；本地 Vision 识别始终可用，不依赖网络。" = "Photos are uploaded only when you tap Analyze, as a compressed copy with a 1024 px long edge. On-device Vision always works, even offline.";
+"联网且配置了密钥时，导入后会自动分析，也可手动点击识别。云端只接收最长边 1024 像素的压缩副本，本地 Vision 可离线使用。" = "When online with a configured API key, photos are analyzed automatically after import. You can also analyze them manually. Cloud analysis sends a compressed copy with a maximum dimension of 1024 pixels. On-device Vision works offline.";
+"可在设置页随时切换服务商。" = "You can switch providers in Settings.";
+"手表同步尚未就绪，请确认配对的手表已安装光迹。" = "Watch sync is not ready. Make sure LightTrace is installed on your paired watch.";
+"无法读取作品：%@" = "Could not read works: %@";
+"部分原图传输失败，可再次同步重试。" = "Some photos could not be transferred. Sync again to retry.";
 "立即同步" = "Sync Now";
 "自动同步" = "Auto Sync";
 "请先在设置页保存 %@。" = "Save %@ in Settings first.";

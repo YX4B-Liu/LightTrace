@@ -33,8 +33,11 @@ struct GalleryView: View {
         Array(Set(works.map { Calendar.current.component(.year, from: $0.shootingDate) })).sorted(by: >)
     }
 
-    /// 不把图片二进制数据纳入签名；作品信息、精选状态或缩略图变化时才同步给 Watch。
+    /// 手表不使用图库缩略图，后台补缩略图时无需触发同步。
     private var watchSyncSignature: Int {
+        #if targetEnvironment(macCatalyst)
+        return 0
+        #else
         var hasher = Hasher()
         for work in works {
             hasher.combine(work.id)
@@ -44,9 +47,9 @@ struct GalleryView: View {
             hasher.combine(work.category)
             hasher.combine(work.favoriteValue)
             hasher.combine(work.ratingValue)
-            hasher.combine(work.thumbnailData?.count ?? work.imageData.count)
         }
         return hasher.finalize()
+        #endif
     }
 
     private var categoryBinding: Binding<CategoryFilter> {
@@ -219,8 +222,7 @@ struct GalleryView: View {
             }
             .onChange(of: viewModel.selectionSignature) { _, _ in selectedWorkIDs.removeAll() }
             .task(id: watchSyncSignature) {
-                // applicationContext 会合并为最后一次快照，不为每次编辑创建额外传输。
-                WatchPortfolioSync.shared.updateSnapshot(works: works)
+                WatchPortfolioSync.shared.scheduleAutoSync()
             }
         }
     }

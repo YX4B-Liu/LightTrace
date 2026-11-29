@@ -289,7 +289,6 @@ struct PhotoDetailView: View {
         defer { isAIAnalyzing = false }
         do {
             let provider = AIConfiguration.provider
-            let model = AIConfiguration.model
             guard let apiKey = try KeychainStore.loadAPIKey(for: provider), !apiKey.isEmpty else {
                 aiStatus = L10n.format("请先在设置页保存 %@。", provider.keyName)
                 return
@@ -297,8 +296,7 @@ struct PhotoDetailView: View {
             let result = try await AIVisionService.analyze(
                 imageData: work.imageData,
                 apiKey: apiKey,
-                provider: provider,
-                model: model
+                provider: provider
             )
             work.ratingValue = result.rating
             work.tagList = TagRules.merging(work.tagList, with: result.tags)
@@ -331,7 +329,6 @@ struct PhotoDetailView: View {
         }
         do {
             let provider = AIConfiguration.provider
-            let model = AIConfiguration.model
             guard let apiKey = try KeychainStore.loadAPIKey(for: provider), !apiKey.isEmpty else {
                 aiStatus = L10n.text("AI 简介暂时无法翻译，将在联网后重试。")
                 return
@@ -341,8 +338,7 @@ struct PhotoDetailView: View {
                 source,
                 to: language,
                 apiKey: apiKey,
-                provider: provider,
-                model: model
+                provider: provider
             )
             work.setAIParagraph(translated, language: language)
             try modelContext.save()

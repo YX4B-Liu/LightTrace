@@ -4,11 +4,11 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(AppLanguage.preferenceKey) private var languagePreference = AppLanguagePreference.system.rawValue
-    @AppStorage(WatchPortfolioSync.autoSyncDefaultsKey) private var autoSyncEnabled = true
+    @AppStorage(WatchSyncPreferences.autoSyncKey) private var autoSyncEnabled = true
 
     @ObservedObject private var watchSync = WatchPortfolioSync.shared
 
-    @State private var providerKind: AIProviderKind = AIConfiguration.provider.kind
+    @State private var provider = AIConfiguration.provider
     @State private var apiKeyInput = ""
     @State private var hasStoredAPIKey = false
     @State private var statusMessage: String?
@@ -18,10 +18,6 @@ struct SettingsView: View {
     private enum KeyVerification: Equatable {
         case idle, verifying, valid, invalid(String)
     }
-
-    private var provider: AIProvider { AIProviderCatalog.provider(kind: providerKind) }
-    /// 模型不再让用户挑：始终用当前服务商里能看图的那个。
-    private var model: AIModelOption { provider.visionModels.first ?? provider.defaultModel }
 
     var body: some View {
         NavigationStack {
@@ -85,14 +81,13 @@ struct SettingsView: View {
 
     private var aiSection: some View {
         Section {
-            Picker(L10n.text("服务商"), selection: $providerKind) {
-                ForEach(AIProviderKind.allCases) { kind in
-                    Text(AIProviderCatalog.provider(kind: kind).displayName).tag(kind)
+            Picker(L10n.text("服务商"), selection: $provider) {
+                ForEach(AIProvider.allCases) { provider in
+                    Text(provider.displayName).tag(provider)
                 }
             }
-            .onChange(of: providerKind) { _, newValue in
-                let newProvider = AIProviderCatalog.provider(kind: newValue)
-                AIConfiguration.select(provider: newProvider)
+            .onChange(of: provider) { _, newValue in
+                AIConfiguration.select(provider: newValue)
                 apiKeyInput = ""
                 statusMessage = nil
                 keyVerification = .idle
@@ -100,16 +95,16 @@ struct SettingsView: View {
             }
 
             LabeledContent(L10n.text("模型")) {
-                Text(model.displayName)
+                Text(provider.modelName)
             }
 
-            Text(L10n.text(model.detailKey))
+            Text(L10n.text(provider.modelDetailKey))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } header: {
             Text(L10n.text("AI 识别"))
         } footer: {
-            Text(L10n.text("照片只在你主动点击识别时上传，发送的是长边 1024 像素的压缩副本；本地 Vision 识别始终可用，不依赖网络。"))
+            Text(L10n.text("联网且配置了密钥时，导入后会自动分析，也可手动点击识别。云端只接收最长边 1024 像素的压缩副本，本地 Vision 可离线使用。"))
         }
     }
 
@@ -304,20 +299,23 @@ struct SettingsView: View {
 
     @MainActor
     private func verifyStoredKey() async {
+        let provider = self.provider
         let storedKey = (try? KeychainStore.loadAPIKey(for: provider)) ?? nil
         guard let key = storedKey, !key.isEmpty else {
             keyVerification = .invalid(L10n.text("尚未保存 API Key。"))
             return
         }
         isVerifyingKey = true
+        defer { isVerifyingKey = false }
         keyVerification = .verifying
         do {
-            try await AIVisionService.verifyKey(apiKey: key, provider: provider, model: model)
+            try await AIVisionService.verifyKey(apiKey: key, provider: provider)
+            guard provider == self.provider else { return }
             keyVerification = .valid
         } catch {
+            guard provider == self.provider else { return }
             keyVerification = .invalid(error.localizedDescription)
         }
-        isVerifyingKey = false
     }
 
     private func saveAPIKey() {

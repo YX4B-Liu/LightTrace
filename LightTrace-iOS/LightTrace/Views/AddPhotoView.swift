@@ -14,7 +14,6 @@ struct AddPhotoView: View {
     @State private var locationTarget: LocationTarget?
     @State private var processedCount = 0
     @State private var totalCount = 0
-    @State private var activeLoadID = UUID()
     @State private var hasStoredAPIKey = false
     @State private var errorMessage: String?
 
@@ -38,9 +37,6 @@ struct AddPhotoView: View {
                         )
                         .frame(maxWidth: .infinity)
                     }
-                    .onChange(of: pickerItems) { _, newItems in
-                        loadPhotos(from: newItems)
-                    }
 
                     if isProcessing {
                         VStack(alignment: .leading, spacing: 8) {
@@ -61,17 +57,7 @@ struct AddPhotoView: View {
                 }
 
                 Section(L10n.format("%@ 云端识别", AIConfiguration.provider.displayName)) {
-                    if !AIConfiguration.supportsVision {
-                        Label(
-                            L10n.format("当前模型 %@ 不支持图片输入", AIConfiguration.model.displayName),
-                            systemImage: "exclamationmark.triangle.fill"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        Text("请到“设置”里换一个支持图片的模型，或继续使用本地识别。")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if hasStoredAPIKey {
+                    if hasStoredAPIKey {
                         Label(L10n.format("%@ 已配置", AIConfiguration.provider.keyName), systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
@@ -84,7 +70,7 @@ struct AddPhotoView: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(L10n.format("点击分析会把压缩后的照片副本发送到 %@；失败或离线时自动使用本地识别。", AIConfiguration.provider.displayName))
-                    Text("可在设置页随时切换服务商与模型。")
+                    Text("可在设置页随时切换服务商。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -154,11 +140,9 @@ struct AddPhotoView: View {
                             }
                             .disabled(draft.isAnalyzing)
 
-                            if let analysisStatus = draft.analysisStatus {
-                                Text(analysisStatus)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text(draft.analysisStatus)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
 
                             if !draft.isValid {
                                 Text("请填写地点，并检查经纬度范围。")
@@ -186,12 +170,10 @@ struct AddPhotoView: View {
                                     Label(draft.category.localizedName, systemImage: draft.category.symbolName)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    if draft.wasAnalyzed {
-                                        Text(draft.analysisStatus ?? "已有本地建议，可继续修改")
-                                            .font(.caption2)
-                                            .foregroundStyle(.green)
-                                            .lineLimit(1)
-                                    }
+                                    Text(draft.analysisStatus)
+                                        .font(.caption2)
+                                        .foregroundStyle(.green)
+                                        .lineLimit(1)
                                 }
                             }
                         }
@@ -219,8 +201,9 @@ struct AddPhotoView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(isProcessing)
+            .task(id: pickerItems) { await loadPhotos(from: pickerItems) }
             .onAppear {
-                hasStoredAPIKey = AIConfiguration.hasAPIKey
+                hasStoredAPIKey = KeychainStore.hasAPIKey(for: AIConfiguration.provider)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -237,127 +220,81 @@ struct AddPhotoView: View {
         }
     }
 
-    private func loadPhotos(from items: [PhotosPickerItem]) {
-        guard !items.isEmpty else {
-            drafts = []
-            return
-        }
-
-        let loadID = UUID()
-        activeLoadID = loadID
+    private func loadPhotos(from items: [PhotosPickerItem]) async {
+        guard !Task.isCancelled else { return }
         drafts = []
         processedCount = 0
         totalCount = items.count
-        isProcessing = true
+        isProcessing = !items.isEmpty
         errorMessage = nil
 
-        Task {
-            var failedCount = 0
-            for item in items {
-                guard await MainActor.run(body: { activeLoadID == loadID }) else { return }
-                do {
-                    guard let originalData = try await item.loadTransferable(type: Data.self) else {
-                        throw PhotoLoadError.invalidImage
-                    }
-                    guard let prepared = await Task.detached(priority: .userInitiated, operation: { () -> PreparedPhoto? in
-                        guard let storedData = ImageProcessor.prepareForStorage(data: originalData) else { return nil }
-                        let thumbnailData = ImageProcessor.prepareForStorage(
-                            data: storedData,
-                            maxDimension: 600,
-                            compressionQuality: 0.78
-                        )
-                        return PreparedPhoto(
-                            imageData: storedData,
-                            thumbnailData: thumbnailData,
-                            exif: EXIFMetadataReader.metadata(from: originalData),
-                            originalData: originalData
-                        )
-                    }).value else {
-                        throw PhotoLoadError.invalidImage
-                    }
-                    let storedData = prepared.imageData
-                    let metadata = prepared.exif
-                    var resolvedLocation = metadata.embeddedLocationName
-                    if resolvedLocation == nil, let latitude = metadata.latitude, let longitude = metadata.longitude {
-                        resolvedLocation = await LocationNameResolver.resolve(
-                            coordinate: .init(latitude: latitude, longitude: longitude)
-                        )
-                    }
-                    // 缩略图已经在后台完成方向校正与缩放，直接用于 Vision，避免再次解码原图。
-                    // 已从元数据或 GPS 获得地点时不启动 OCR，降低批量导入的能耗。
-                    let analysis = await LocalImageAnalyzer.analyze(
-                        data: prepared.thumbnailData ?? storedData,
-                        language: .current,
-                        dataIsPrepared: true,
-                        detectLocation: resolvedLocation == nil
-                    )
-                    let locallyRecognizedLocation = resolvedLocation == nil ? analysis.suggestedLocation : nil
-                    resolvedLocation = resolvedLocation ?? locallyRecognizedLocation
-
-                    let draft = PhotoDraft(
-                        imageData: storedData,
-                        originalImageData: originalData,
-                        title: analysis.suggestedTitle,
-                        locationName: resolvedLocation ?? "",
-                        shootingDate: metadata.originalDate ?? Date(),
-                        category: analysis.category,
-                        story: "",
-                        tags: [],
-                        aiDescription: "",
-                        rating: 0,
-                        latitude: metadata.latitude.map {
-                            String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), $0)
-                        } ?? "",
-                        longitude: metadata.longitude.map {
-                            String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), $0)
-                        } ?? "",
-                        exif: metadata,
-                        thumbnailData: prepared.thumbnailData,
-                        wasAnalyzed: true,
-                        isAnalyzing: false,
-                        analysisStatus: locallyRecognizedLocation.map {
-                            L10n.format("本地识别到地点：%@", $0)
-                        } ?? L10n.text("已有本地建议，可继续修改"),
-                        hasCloudAnalysis: false,
-                        isExpanded: items.count == 1
-                    )
-
-                    await MainActor.run {
-                        guard activeLoadID == loadID else { return }
-                        drafts.append(draft)
-                        processedCount += 1
-                    }
-                } catch {
-                    failedCount += 1
-                    await MainActor.run { processedCount += 1 }
-                }
+        var failedCount = 0
+        for item in items {
+            do {
+                let draft = try await makeDraft(from: item, expanded: items.count == 1)
+                try Task.checkCancellation()
+                drafts.append(draft)
+            } catch {
+                guard !Task.isCancelled else { return }
+                failedCount += 1
             }
-
-            await MainActor.run {
-                guard activeLoadID == loadID else { return }
-                isProcessing = false
-                if failedCount > 0 {
-                    errorMessage = L10n.format("有 %d 张照片无法读取，请重新选择。", failedCount)
-                }
-            }
-
-            // 联网 + 已配置 Key：自动逐张送云端分析，不再需要用户点按钮
-            await autoAnalyzeAll()
+            processedCount += 1
         }
+        isProcessing = false
+        if failedCount > 0 {
+            errorMessage = L10n.format("有 %d 张照片无法读取，请重新选择。", failedCount)
+        }
+        await autoAnalyzeAll()
+    }
+
+    private func makeDraft(from item: PhotosPickerItem, expanded: Bool) async throws -> PhotoDraft {
+        try Task.checkCancellation()
+        guard let original = try await item.loadTransferable(type: Data.self) else {
+            throw PhotoLoadError.invalidImage
+        }
+        try Task.checkCancellation()
+        let prepared = await Task.detached(priority: .userInitiated) { PreparedPhoto(data: original) }.value
+        try Task.checkCancellation()
+        guard let prepared else { throw PhotoLoadError.invalidImage }
+
+        let metadata = prepared.exif
+        var location = metadata.embeddedLocationName
+        if location == nil, let latitude = metadata.latitude, let longitude = metadata.longitude {
+            location = await LocationNameResolver.resolve(coordinate: .init(latitude: latitude, longitude: longitude))
+        }
+        try Task.checkCancellation()
+        let local = await LocalImageAnalyzer.analyze(
+            data: prepared.thumbnailData ?? prepared.imageData,
+            dataIsPrepared: true,
+            detectLocation: location == nil
+        )
+        let recognizedLocation = location == nil ? local.suggestedLocation : nil
+        let coordinateLocale = Locale(identifier: "en_US_POSIX")
+        return PhotoDraft(
+            imageData: prepared.imageData,
+            originalImageData: original,
+            title: local.suggestedTitle,
+            locationName: location ?? recognizedLocation ?? "",
+            shootingDate: metadata.originalDate ?? Date(),
+            category: local.category,
+            latitude: metadata.latitude.map { String(format: "%.6f", locale: coordinateLocale, $0) } ?? "",
+            longitude: metadata.longitude.map { String(format: "%.6f", locale: coordinateLocale, $0) } ?? "",
+            exif: metadata,
+            thumbnailData: prepared.thumbnailData,
+            analysisStatus: recognizedLocation.map { L10n.format("本地识别到地点：%@", $0) }
+                ?? L10n.text("已有本地建议，可继续修改"),
+            isExpanded: expanded
+        )
     }
 
     /// 导入完成后自动分析。串行执行，避免一次并发十几个请求。
     private func autoAnalyzeAll() async {
-        guard NetworkMonitor.shared.isOnline,
-              AIConfiguration.hasAPIKey,
-              AIConfiguration.supportsVision else { return }
-
-        let pendingIDs = await MainActor.run {
-            drafts.filter { !$0.hasCloudAnalysis }.map(\.id)
-        }
-        for id in pendingIDs {
-            if Task.isCancelled { return }
-            await analyzeDraft(id: id)
+        guard !drafts.isEmpty, !Task.isCancelled, NetworkMonitor.shared.isOnline else { return }
+        let provider = AIConfiguration.provider
+        guard let key = try? KeychainStore.loadAPIKey(for: provider), !key.isEmpty else { return }
+        for id in drafts.map(\.id) {
+            guard !Task.isCancelled else { return }
+            await analyzeDraft(id: id, provider: provider, cachedKey: key)
         }
     }
 
@@ -365,59 +302,44 @@ struct AddPhotoView: View {
         drafts.removeAll { $0.id == id }
     }
 
-    private func analyzeDraft(id: UUID) async {
-        guard let initialIndex = drafts.firstIndex(where: { $0.id == id }) else { return }
+    private func analyzeDraft(id: UUID, provider: AIProvider = AIConfiguration.provider, cachedKey: String? = nil) async {
+        guard !Task.isCancelled,
+              let initialIndex = drafts.firstIndex(where: { $0.id == id }),
+              !drafts[initialIndex].isAnalyzing else { return }
         if drafts[initialIndex].hasCloudAnalysis {
             drafts[initialIndex].analysisStatus = L10n.text("已使用本次导入的云端分析缓存，没有重复请求")
             return
         }
         let imageData = drafts[initialIndex].imageData
-        let localAnalysisData = drafts[initialIndex].thumbnailData ?? imageData
-        let localAnalysisDataIsPrepared = drafts[initialIndex].thumbnailData != nil
-        let shouldDetectLocalLocation = drafts[initialIndex].locationName.trimmed.isEmpty
-        let provider = AIConfiguration.provider
-        let model = AIConfiguration.model
         drafts[initialIndex].isAnalyzing = true
+        defer {
+            if let index = drafts.firstIndex(where: { $0.id == id }) {
+                drafts[index].isAnalyzing = false
+            }
+        }
         drafts[initialIndex].analysisStatus = L10n.format("正在调用 %@……", provider.displayName)
 
         do {
-            guard let apiKey = try KeychainStore.loadAPIKey(for: provider), !apiKey.isEmpty else {
-                throw AnalyzeError.missingAPIKey
+            guard let apiKey = try cachedKey ?? KeychainStore.loadAPIKey(for: provider), !apiKey.isEmpty else {
+                throw AnalyzeError.missingAPIKey(provider)
             }
             let result = try await AIVisionService.analyze(
                 imageData: imageData,
                 apiKey: apiKey,
-                provider: provider,
-                model: model,
-                language: .current
+                provider: provider
             )
-            guard let index = drafts.firstIndex(where: { $0.id == id }) else { return }
+            guard !Task.isCancelled, let index = drafts.firstIndex(where: { $0.id == id }) else { return }
             drafts[index].title = result.title
             drafts[index].category = result.category
             // AI 标签与用户已有标签合并，不覆盖用户输入；AI 描述与摄影故事分开保存。
             drafts[index].tags = TagRules.merging(drafts[index].tags, with: result.tags)
             drafts[index].aiDescription = result.description
             drafts[index].rating = result.rating
-            drafts[index].wasAnalyzed = true
-            drafts[index].isAnalyzing = false
             drafts[index].hasCloudAnalysis = true
             drafts[index].analysisStatus = L10n.format("已使用 %@ 云端识别，可继续修改", provider.displayName)
         } catch {
-            let localResult = await LocalImageAnalyzer.analyze(
-                data: localAnalysisData,
-                language: .current,
-                dataIsPrepared: localAnalysisDataIsPrepared,
-                detectLocation: shouldDetectLocalLocation
-            )
-            guard let index = drafts.firstIndex(where: { $0.id == id }) else { return }
-            drafts[index].title = localResult.suggestedTitle
-            drafts[index].category = localResult.category
-            if drafts[index].locationName.trimmed.isEmpty,
-               let suggestedLocation = localResult.suggestedLocation {
-                drafts[index].locationName = suggestedLocation
-            }
-            drafts[index].wasAnalyzed = true
-            drafts[index].isAnalyzing = false
+            // 导入时已经填入本地建议。保留当前表单内容，也保护用户之后的编辑。
+            guard !Task.isCancelled, let index = drafts.firstIndex(where: { $0.id == id }) else { return }
             drafts[index].analysisStatus = L10n.format(
                 "云端不可用，已使用本地识别：%@",
                 error.localizedDescription
@@ -473,18 +395,17 @@ private struct PhotoDraft: Identifiable {
     var locationName: String
     var shootingDate: Date
     var category: PhotoCategory
-    var story: String
-    var tags: [String]
-    var aiDescription: String
-    var rating: Int
+    var story = ""
+    var tags: [String] = []
+    var aiDescription = ""
+    var rating = 0
     var latitude: String
     var longitude: String
     var exif: PhotoEXIFMetadata
     var thumbnailData: Data?
-    var wasAnalyzed: Bool
-    var isAnalyzing: Bool
-    var analysisStatus: String?
-    var hasCloudAnalysis: Bool
+    var isAnalyzing = false
+    var analysisStatus: String
+    var hasCloudAnalysis = false
     var isExpanded: Bool
 
     var parsedCoordinate: CLLocationCoordinate2D? {
@@ -508,13 +429,23 @@ private struct PreparedPhoto: Sendable {
     let imageData: Data
     let thumbnailData: Data?
     let exif: PhotoEXIFMetadata
-    /// 未经任何处理的原始文件字节。
-    let originalData: Data
+
+    init?(data: Data) {
+        guard let stored = ImageProcessor.prepareForStorage(data: data) else { return nil }
+        imageData = stored
+        thumbnailData = ImageProcessor.prepareForStorage(data: stored, maxDimension: 600, compressionQuality: 0.78)
+        exif = EXIFMetadataReader.metadata(from: data)
+    }
 }
 
 private enum AnalyzeError: LocalizedError {
-    case missingAPIKey
-    var errorDescription: String? { L10n.format("请先在设置页保存 %@。", AIConfiguration.provider.keyName) }
+    case missingAPIKey(AIProvider)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingAPIKey(let provider): L10n.format("请先在设置页保存 %@。", provider.keyName)
+        }
+    }
 }
 
 private extension String {
