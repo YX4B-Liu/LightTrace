@@ -50,4 +50,4 @@ xcodebuild -project LightTrace.xcodeproj -scheme 'LightTrace Watch' \
 
 ---
 
-本 README 的整理与本次源码审查由 **Codex** 完成。
+本项目由Codex完成。
