@@ -1,30 +1,3 @@
-# LightTrace（光迹）
+# LightTrace iOS
 
-一个使用 SwiftUI、SwiftData、MapKit 与 PhotosPicker 构建的个人摄影作品管理 App，最低支持 iOS 17。
-
-## 数据流
-
-`LightTraceApp` 创建 SwiftData 容器，作品页与地图页通过 `@Query` 自动读取本地作品；添加页异步解析用户所选照片的 EXIF，并生成 2000 像素作品图与 600 像素缩略图。`GalleryViewModel` 负责搜索、组合筛选和排序，视图不修改原始数据。
-
-## V5 功能
-
-- 精选、0～5 星评分，以及可主动调用 Qwen 的 AI 评分。
-- 最多 20 个可编辑标签，自动去空格、限制长度并去重；AI 标签只合并、不覆盖。
-- 标题、地点、故事、分类、标签及摄影器材信息搜索。
-- 精选、4 星以上、分类、标签、年份组合筛选和六种排序。
-- 相机、镜头、焦距、光圈、快门、ISO、尺寸、原始时间等 EXIF 展示。
-- AI 图片简介与用户摄影故事分开保存，AI 不覆盖故事。
-- 保留 V4 地图、批量导入、批量删除、视频幻灯片和编辑功能。
-
-## 数据兼容
-
-V5 不删除或重命名 V4 字段。新增的精选、评分、AI 简介、EXIF 和缩略图均使用可选持久化值，旧作品缺失这些值时分别按未精选、0 星和空内容展示；旧的标签字符串通过统一规则转成标签数组接口，因此无需卸载 App 或清空数据库。
-
-## 运行
-
-1. 用当前稳定版 Xcode 打开 `LightTrace.xcodeproj`。
-2. 在 LightTrace Target 的 Signing & Capabilities 中选择自己的 Team（只在真机运行时需要）。
-3. 选择 iOS 17 或更高版本的模拟器/真机。
-4. 点击 Run。
-
-PhotosPicker 只让 App 读取用户明确选择的照片，不扫描整个图库。项目没有第三方依赖、账号或自有服务器。只有用户主动点击“分析照片”或“AI 分析与评分”时，App 才会把压缩副本发送到 Qwen Cloud；API Key 保存在本机 Keychain。
+此目录包含光迹的 iPhone、iPad 和 Mac Catalyst 源码。请打开根目录的 `LightTrace.xcodeproj`。应用介绍、技术架构、数据流向和构建步骤见[项目 README](../README.md)。
